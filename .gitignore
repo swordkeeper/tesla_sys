@@ -1,0 +1,33 @@
+# ---- Python / conda ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+.env
+.env.local
+
+# ---- 数据与缓存（本项目暂不建数据库，本地数据文件不入库）----
+data/
+*.sqlite3
+*.db
+
+# ---- Node / 前端 ----
+node_modules/
+frontend/dist/
+frontend/.vite/
+*.tsbuildinfo
+npm-debug.log*
+pnpm-debug.log*
+yarn-error.log*
+
+# ---- 工具与系统 ----
+.screenshots/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.log

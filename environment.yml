@@ -1,0 +1,10 @@
+name: tesla
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - pip
+  - pip:
+      - fastapi>=0.115
+      - uvicorn[standard]>=0.32
+      - pydantic-settings>=2.6

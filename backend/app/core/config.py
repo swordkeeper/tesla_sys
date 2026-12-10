@@ -1,0 +1,29 @@
+"""应用配置（通过环境变量或 backend/.env 覆盖，前缀 TESLA_）。"""
+
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        env_prefix="TESLA_",
+        extra="ignore",
+    )
+
+    app_name: str = "tesla_sys"
+    app_version: str = "0.1.0"
+    api_prefix: str = "/api/v1"
+
+    # 前端开发服务器地址，用于 CORS
+    cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
+
+    # 行情数据提供方：mock（占位）| akshare | tushare（后续接入）
+    data_provider: str = "mock"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

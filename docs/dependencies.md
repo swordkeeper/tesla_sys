@@ -1,0 +1,89 @@
+# 依赖清单（Python / npm）
+
+> 记录本项目安装的**语言级依赖包**：包名、版本、直接/传递、用途。
+> 规则：安装、升级、移除任何包，都必须更新本文件对应表格与「变更记录」。
+> 最后更新：2026-12-10｜环境：conda `tesla`（Python 3.11.18）
+
+---
+
+## 1. Python 依赖
+
+安装命令：`conda run -n tesla python -m pip install -r backend/requirements.txt`
+声明文件：[backend/requirements.txt](../backend/requirements.txt)、[environment.yml](../environment.yml)
+
+### 1.1 直接依赖（写在 requirements.txt）
+
+| 包 | 版本 | 用途 |
+| --- | --- | --- |
+| fastapi | 0.166.0 | Web 框架，提供 REST 接口与自动 `/docs` 文档 |
+| uvicorn | 0.56.0 | ASGI 服务器，运行 FastAPI（`[standard]` 含性能扩展） |
+| pydantic-settings | 2.16.4 | 配置管理，从环境变量 / `.env` 读取 `TESLA_*` |
+
+### 1.2 传递依赖（自动安装，勿手动改）
+
+| 包 | 版本 | 用途 |
+| --- | --- | --- |
+| starlette | 1.10.0 | FastAPI 底层 ASGI 框架 |
+| pydantic | 2.14.4 | 数据校验与序列化 |
+| pydantic_core | 2.50.5 | pydantic 的 Rust 核心 |
+| annotated-types | 0.8.0 | pydantic 注解类型支持 |
+| annotated-doc | 0.0.7 | pydantic 文档字符串注解支持 |
+| typing_extensions | 4.16.0 | 新版本类型特性兼容层 |
+| typing-inspection | 0.4.5 | 类型内省工具 |
+| anyio | 4.16.0 | 异步后端抽象 |
+| h11 | 0.16.0 | HTTP/1.1 协议实现 |
+| httptools | 0.9.0 | 高性能 HTTP 解析（uvicorn standard 扩展） |
+| watchfiles | 1.3.0 | 文件变更监听，支持 `--reload` |
+| websockets | 17.4 | WebSocket 支持 |
+| PyYAML | 6.0.4 | uvicorn 配置读取 |
+| click | 8.5.1 | uvicorn 命令行解析 |
+| idna | 3.21 | 国际化域名编码 |
+| python-dotenv | 1.2.4 | `.env` 文件解析（pydantic-settings 使用） |
+| packaging | 26.3 | 版本号解析 |
+| opentelemetry-api | 1.46.1 | 可观测性 API（uvicorn 依赖） |
+
+> 以 `conda run -n tesla python -m pip freeze` 输出为准。
+
+---
+
+## 2. 前端依赖
+
+安装命令：`cd frontend; npm install`
+声明文件：[frontend/package.json](../frontend/package.json)，锁定版本见 `package-lock.json`
+
+### 2.1 直接依赖
+
+| 包 | 版本 | 类型 | 用途 |
+| --- | --- | --- | --- |
+| vue | 3.5.47 | 运行时 | 前端框架 |
+| element-plus | 2.14.9 | 运行时 | UI 组件库（表格/按钮/标签等） |
+| vite | 6.4.6 | 开发 | 开发服务器与构建工具 |
+| @vitejs/plugin-vue | 5.2.4 | 开发 | Vite 的 Vue 单文件组件支持 |
+| typescript | 5.7.3 | 开发 | 类型检查 |
+| vue-tsc | 2.2.12 | 开发 | Vue 单文件组件的类型检查 |
+
+### 2.2 关键传递依赖
+
+| 包 | 版本 | 用途 |
+| --- | --- | --- |
+| esbuild | 0.25.12 | Vite 依赖的极速打包/转译器 |
+| rollup | 4.70.2 | 生产构建打包器 |
+
+> 完整传递依赖以 `npm ls --all` 或 `package-lock.json` 为准。
+
+---
+
+## 3. 已知问题与处理
+
+| 日期 | 问题 | 处理 |
+| --- | --- | --- |
+| 2026-12-10 | `npm install` 提示 `esbuild` 的 postinstall 未执行（allowScripts 策略） | 实测构建正常，暂不处理；若构建报 esbuild 二进制缺失，再执行 `npm install-scripts approve esbuild` |
+
+---
+
+## 4. 变更记录
+
+| 日期 | 操作 | 内容 | 原因 |
+| --- | --- | --- | --- |
+| 2026-12-10 | 安装 | Python：fastapi/uvicorn/pydantic-settings 及其传递依赖 | 后端骨架 |
+| 2026-12-10 | 安装 | npm：vue/element-plus/vite/typescript/vue-tsc/@vitejs/plugin-vue | 前端骨架 |
