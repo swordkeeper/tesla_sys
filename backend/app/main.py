@@ -2,13 +2,22 @@
 
 本地启动（在 backend 目录、已激活 conda 环境 tesla 后）：
     uvicorn app.main:app --reload --port 8000
+
+若 frontend/dist 已构建，后端会一并托管前端页面，此时 http://127.0.0.1:8000
+即为完整应用入口（一个进程 = 一个应用）。
 """
+
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
 from app.api.router import api_router
 from app.core.config import get_settings
+
+# 前端构建产物（frontend/dist）；存在时由后端托管，作为应用唯一入口
+_FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 
 
 def create_app() -> FastAPI:
@@ -29,9 +38,14 @@ def create_app() -> FastAPI:
 
     app.include_router(api_router, prefix=settings.api_prefix)
 
-    @app.get("/", include_in_schema=False)
-    def root() -> dict[str, str]:
-        return {"service": settings.app_name, "docs": "/docs", "api": settings.api_prefix}
+    if _FRONTEND_DIST.is_dir():
+        # 路由已注册在前，静态挂载在最后，不会遮挡 /api/v1 与 /docs
+        app.mount("/", StaticFiles(directory=_FRONTEND_DIST, html=True), name="frontend")
+    else:
+
+        @app.get("/", include_in_schema=False)
+        def root() -> dict[str, str]:
+            return {"service": settings.app_name, "docs": "/docs", "api": settings.api_prefix}
 
     return app
 

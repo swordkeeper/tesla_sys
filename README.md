@@ -9,11 +9,19 @@
 
 ## 快速开始
 
+双击项目根目录的 **启动主程序.bat**：会自动构建前端、启动后端并打开浏览器。
+
+- 应用地址：http://127.0.0.1:8000（后端同时托管前端页面）
+- 接口文档：http://127.0.0.1:8000/docs
+- 关闭启动窗口即停止应用
+
+## 开发调试（可选）
+
 ```powershell
 conda activate tesla
 cd backend; uvicorn app.main:app --reload --port 8000   # http://127.0.0.1:8000/docs
 
-cd frontend; npm run dev                                 # http://localhost:5173
+cd frontend; npm run dev                                 # 热更新 http://localhost:5173
 ```
 
 ## 文档

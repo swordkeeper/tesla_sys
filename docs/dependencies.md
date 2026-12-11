@@ -15,7 +15,7 @@
 
 | 包 | 版本 | 用途 |
 | --- | --- | --- |
-| fastapi | 0.166.0 | Web 框架，提供 REST 接口与自动 `/docs` 文档 |
+| fastapi | 0.167.0 | Web 框架，提供 REST 接口与自动 `/docs` 文档 |
 | uvicorn | 0.56.0 | ASGI 服务器，运行 FastAPI（`[standard]` 含性能扩展） |
 | pydantic-settings | 2.16.4 | 配置管理，从环境变量 / `.env` 读取 `TESLA_*` |
 
@@ -37,7 +37,7 @@
 | websockets | 17.4 | WebSocket 支持 |
 | PyYAML | 6.0.4 | uvicorn 配置读取 |
 | click | 8.5.1 | uvicorn 命令行解析 |
-| idna | 3.21 | 国际化域名编码 |
+| idna | 3.22 | 国际化域名编码 |
 | python-dotenv | 1.2.4 | `.env` 文件解析（pydantic-settings 使用） |
 | packaging | 26.3 | 版本号解析 |
 | opentelemetry-api | 1.46.1 | 可观测性 API（uvicorn 依赖） |
@@ -78,6 +78,7 @@
 | 日期 | 问题 | 处理 |
 | --- | --- | --- |
 | 2026-12-10 | `npm install` 提示 `esbuild` 的 postinstall 未执行（allowScripts 策略） | 实测构建正常，暂不处理；若构建报 esbuild 二进制缺失，再执行 `npm install-scripts approve esbuild` |
+| 2026-12-11 | 新机器上 `npm` / `node` 不在 PATH，`npm run build` 报 `"node" is not recognized` | 执行前先把 Node 目录加入 PATH：`$env:PATH = "c:\Users\Administrator\.trae-cn\sdks\versions\node\current;$env:PATH"` |
 
 ---
 
@@ -87,3 +88,5 @@
 | --- | --- | --- | --- |
 | 2026-12-10 | 安装 | Python：fastapi/uvicorn/pydantic-settings 及其传递依赖 | 后端骨架 |
 | 2026-12-10 | 安装 | npm：vue/element-plus/vite/typescript/vue-tsc/@vitejs/plugin-vue | 前端骨架 |
+| 2026-12-11 | 重装 | 新机器 `frontend` 执行 `npm install`（71 个包，版本取自 `package-lock.json`，与上表一致） | 克隆仓库后还原前端依赖 |
+| 2026-12-11 | 安装 | 新机器 `tesla` 环境安装 `backend/requirements.txt`：fastapi 0.167.0、uvicorn 0.56.0、pydantic 2.14.4、pydantic-settings 2.16.4、starlette 1.10.0、idna 3.22（其余同上表） | 运行后端服务 |

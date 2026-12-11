@@ -158,17 +158,27 @@ tesla_sys/
 
 ---
 
-## 7. 常用命令
+## 7. 启动与常用命令
+
+### 7.1 启动入口（唯一）
+
+**双击项目根目录的 [启动主程序.bat](启动主程序.bat)。**
+
+脚本会自动：构建前端 → 启动后端（同时托管 `frontend/dist` 页面）→ 打开浏览器 `http://127.0.0.1:8000`。关闭那个窗口即停止整个应用。
+
+> 规则：**今后任何“启动 / 运行这个项目”的请求，一律走这个入口**，不另起服务、不换端口、不要求用户手动敲多条命令。
+
+### 7.2 开发者命令（仅调试用，非入口）
 
 ```powershell
-conda activate tesla                      # 激活环境（Miniconda 位于 C:\Users\CR\miniconda3）
+conda activate tesla                      # conda 环境 tesla（本机位于 E:\anaconda3）
 
 cd backend
 uvicorn app.main:app --reload --port 8000 # 后端；文档 http://127.0.0.1:8000/docs
 
 cd frontend
-npm run dev                               # 前端 http://localhost:5173
-npm run build                             # 类型检查 + 生产构建
+npm run dev                               # 前端热更新 http://localhost:5173
+npm run build                             # 类型检查 + 生产构建（产出 frontend/dist）
 ```
 
 ---
