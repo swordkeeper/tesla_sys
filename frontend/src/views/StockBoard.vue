@@ -448,7 +448,7 @@ h2 {
 /* ---------- KPI ---------- */
 .kpis {
   display: grid;
-  grid-template-columns: minmax(0, 2.4fr) repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1.6fr) repeat(3, minmax(0, 1fr));
   gap: 16px;
 }
 
@@ -524,9 +524,8 @@ h2 {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  min-height: 96px;
-  padding: 16px 16px;
+  gap: 4px;
+  padding: 14px 14px;
 }
 
 .index-item {
@@ -534,21 +533,21 @@ h2 {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 4px;
   flex: 1 1 0;
   min-width: 0;
   text-align: center;
 }
 
 .idx-name {
-  font-size: 11px;
+  font-size: 10.5px;
   letter-spacing: 0.01em;
   color: #4f7a6b;
   white-space: nowrap;
 }
 
 .idx-chg {
-  font-size: 19px;
+  font-size: 16px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.04em;
@@ -558,7 +557,7 @@ h2 {
 
 .idx-point {
   font-family: ui-monospace, 'Cascadia Mono', monospace;
-  font-size: 10.5px;
+  font-size: 9.5px;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.04em;
   color: var(--text-3);
