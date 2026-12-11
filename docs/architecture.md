@@ -154,21 +154,27 @@ data/                                   # 默认由 TESLA_DATA_DIR 覆盖
 ├── catalog.duckdb                      # 元数据 + 查询视图
 └── lake/
     ├── ticks/year=2026/month=12/day=11/part-00000.parquet
-    ├── bars_1m/year=2026/month=12/part-00000.parquet
+    ├── bars_1m/year=2026/month=12/day=11/part-00000.parquet
     ├── bars_5m/...  bars_30m/...
-    ├── bars_1d/year=2026/part-00000.parquet
+    ├── bars_1d/year=2026/month=12/part-00000.parquet
     ├── bars_1w/...  bars_1mo/...
-    └── daily_extra/year=2026/part-00000.parquet
+    └── daily_extra/year=2026/month=12/part-00000.parquet
 ```
+
+分区粒度按"每日增量重写成本"确定：
+- 分钟线/分时按**日**分区，每天只重写当天约 120 万行（全市场），不会动历史；
+- 日线/每日指标按**月**分区，每月约 10 万行，重写成本可控；
+- 周线/月线数据量小，按**年**分区。
 
 ### 8.2 数据集
 
 | 数据集 | 内容 | 分区 | 主键 |
 | --- | --- | --- | --- |
 | `ticks` | 分时/逐笔快照（价格、成交量、盘口） | 日 | symbol + ts |
-| `bars_1m` / `bars_5m` / `bars_30m` | 分钟 K 线 | 月 | symbol + ts |
-| `bars_1d` / `bars_1w` / `bars_1mo` | 日/周/月 K 线 | 年 | symbol + ts |
-| `daily_extra` | 每日估值、市值、换手等；扩展指标放 `extras` JSON | 年 | symbol + trade_date |
+| `bars_1m` / `bars_5m` / `bars_30m` | 分钟 K 线 | 日 | symbol + ts |
+| `bars_1d` | 日 K 线 | 月 | symbol + ts |
+| `bars_1w` / `bars_1mo` | 周/月 K 线 | 年 | symbol + ts |
+| `daily_extra` | 每日估值、市值、换手等；扩展指标放 `extras` JSON | 月 | symbol + trade_date |
 
 K 线统一列：`symbol, ts, open, high, low, close, pre_close, volume, amount, trade_count, vwap`。
 
@@ -180,9 +186,11 @@ K 线统一列：`symbol, ts, open, high, low, close, pre_close, volume, amount,
 - **写入语义**：默认 `replace`，按主键去重后重写受影响分区，重复入库不会产生重复行；
   `append` 仅用于一次性高速导入；
 - **元数据表**：`securities`（证券信息，`extras` 可放零散扩展字段）、
-  `security_attributes`（证券扩展属性，key-value，新增字段不用改表）、
+  `security_attributes`（证券扩展属性当前值）、
+  `security_attribute_history`（属性历史版本，按 `valid_from` 保留变更）、
   `trading_calendar`（交易日历）、`adjust_factors`（复权因子）、
-  `data_coverage`（覆盖范围）、`ingest_log`（入库日志）。
+  `partition_stats`（分区级行数/时间范围）、`data_coverage`（由分区统计聚合）、
+  `ingest_log`（入库日志）。
 
 ### 8.4 初始化与使用
 
@@ -214,7 +222,7 @@ store.query("SELECT symbol, avg(amount) FROM bars_1d GROUP BY symbol")
 | 新数据形态 | 存放位置 | 操作 |
 | --- | --- | --- |
 | 证券的零散/试验性属性（如风险标签、自定义标记） | `securities.extras`（JSON 文本） | 直接写入，无需改表 |
-| 证券的结构化慢变属性（概念、指数成分、股东、分类等） | `security_attributes`（symbol + attr_key） | `upsert_security_attributes`，新增 key 即可 |
+| 证券的结构化慢变属性（概念、指数成分、股东、分类等） | `security_attributes`（当前值）+ `security_attribute_history`（历史版本） | `upsert_security_attributes`，带 `valid_from` 即可保留变更历史 |
 | 每日少量指标（新增估值、资金流字段） | `daily_extra.extras`（JSON 文本） | 直接写入，旧字段不变 |
 | 成规模的时间序列（龙虎榜、公告、资金流向、财务等） | 新建 Parquet 数据集 | 在 `datasets.py` 加 `DatasetSpec`，初始化自动建视图 |
 | 元数据表结构本身要变 | DuckDB 表 | 在 `catalog.py` 增加幂等迁移，并提升 `SCHEMA_VERSION` |
@@ -228,3 +236,52 @@ FROM security_attributes WHERE attr_key = 'concept';
 ```
 
 这样新增数据既不会破坏已有表结构，也不会影响已有回测查询。
+
+### 8.6 交易日历库（独立数据库）
+
+交易日历单独放在 `data/calendar.duckdb`，与行情主库解耦，方便每年更新、单独备份。
+**初始为空库，不预置日期**，由用户或后续同步任务动态写入。
+
+表结构：
+
+| 表 | 用途 | 关键字段 |
+| --- | --- | --- |
+| `calendar_days` | 逐日日历 | `market, trade_date, year, month, weekday, is_open, day_type, holiday_name, source` |
+| `calendar_years` | 按年汇总 | `market, year, coverage_start, coverage_end, trading_days, holiday_days, weekend_days, unknown_days` |
+
+`day_type` 取值：
+
+- `trading`：交易日（`is_open=true`）
+- `holiday`：工作日休市/节假日（`is_open=false`）
+- `weekend`：周六、周日（`is_open=false`）
+- `unknown`：尚未确认的日期（`is_open=NULL`），避免把未来日期误判为休市
+
+写入示例：
+
+```python
+from app.db import CalendarStore
+
+cal = CalendarStore()                    # data/calendar.duckdb
+cal.upsert_days([
+    {"trade_date": "2026-12-11", "is_open": True, "source": "manual"},
+    {"trade_date": "2026-12-12", "is_open": False},          # 自动判定 weekend
+    {"trade_date": "2026-10-01", "is_open": False, "holiday_name": "国庆节"},
+])
+```
+
+查询示例：
+
+```python
+cal.is_trading_day("2026-12-11")          # True / False / None(未确认)
+cal.get_trading_days("2026-01-01", "2026-12-31")
+cal.get_non_trading_days("2026-01-01", "2026-12-31")
+cal.get_holidays(2026)
+cal.get_weekends(2026)
+```
+
+初始化命令：
+
+```powershell
+cd backend
+python -m app.db.calendar_init
+```

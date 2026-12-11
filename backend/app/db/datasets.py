@@ -91,7 +91,7 @@ BAR_DATASETS: dict[str, DatasetSpec] = {
         schema=BAR_SCHEMA,
         time_column="ts",
         key_columns=("symbol", "ts"),
-        partition_unit="month",
+        partition_unit="day",
     ),
     "bars_5m": DatasetSpec(
         name="bars_5m",
@@ -99,7 +99,7 @@ BAR_DATASETS: dict[str, DatasetSpec] = {
         schema=BAR_SCHEMA,
         time_column="ts",
         key_columns=("symbol", "ts"),
-        partition_unit="month",
+        partition_unit="day",
     ),
     "bars_30m": DatasetSpec(
         name="bars_30m",
@@ -107,7 +107,7 @@ BAR_DATASETS: dict[str, DatasetSpec] = {
         schema=BAR_SCHEMA,
         time_column="ts",
         key_columns=("symbol", "ts"),
-        partition_unit="month",
+        partition_unit="day",
     ),
     "bars_1d": DatasetSpec(
         name="bars_1d",
@@ -115,7 +115,7 @@ BAR_DATASETS: dict[str, DatasetSpec] = {
         schema=BAR_SCHEMA,
         time_column="ts",
         key_columns=("symbol", "ts"),
-        partition_unit="year",
+        partition_unit="month",
     ),
     "bars_1w": DatasetSpec(
         name="bars_1w",
@@ -151,7 +151,7 @@ DATASETS: dict[str, DatasetSpec] = {
         schema=DAILY_EXTRA_SCHEMA,
         time_column="trade_date",
         key_columns=("symbol", "trade_date"),
-        partition_unit="year",
+        partition_unit="month",
     ),
 }
 

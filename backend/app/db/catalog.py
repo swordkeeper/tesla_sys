@@ -14,7 +14,7 @@ import pyarrow as pa
 
 from app.db.datasets import DATASETS
 
-SCHEMA_VERSION = "2"
+SCHEMA_VERSION = "3"
 
 _DDL = [
     """
@@ -54,6 +54,20 @@ _DDL = [
         PRIMARY KEY (symbol, attr_key)
     )
     """,
+    # 属性历史：同一属性按生效日期保留多版本，解决"股票信息每天变化"的追溯问题
+    """
+    CREATE TABLE IF NOT EXISTS security_attribute_history (
+        symbol VARCHAR NOT NULL,
+        attr_key VARCHAR NOT NULL,
+        attr_value VARCHAR,
+        value_type VARCHAR NOT NULL DEFAULT 'string',
+        source VARCHAR,
+        valid_from DATE NOT NULL,
+        valid_to DATE,
+        updated_at TIMESTAMP DEFAULT current_timestamp,
+        PRIMARY KEY (symbol, attr_key, valid_from)
+    )
+    """,
     # 交易日历：判断某天是否开市、前后交易日
     """
     CREATE TABLE IF NOT EXISTS trading_calendar (
@@ -72,7 +86,7 @@ _DDL = [
         PRIMARY KEY (symbol, trade_date)
     )
     """,
-    # 数据覆盖情况：每个数据集、每只证券已有哪些时间范围，增量更新时先查这里
+    # 数据覆盖情况：每个数据集、每只证券已有哪些时间范围（由 partition_stats 聚合）
     """
     CREATE TABLE IF NOT EXISTS data_coverage (
         dataset VARCHAR NOT NULL,
@@ -83,6 +97,20 @@ _DDL = [
         file_count INTEGER NOT NULL DEFAULT 0,
         updated_at TIMESTAMP DEFAULT current_timestamp,
         PRIMARY KEY (dataset, symbol)
+    )
+    """,
+    # 分区级统计：每日增量只重算受影响分区，避免每次扫描整个数据集
+    """
+    CREATE TABLE IF NOT EXISTS partition_stats (
+        dataset VARCHAR NOT NULL,
+        partition_key VARCHAR NOT NULL,      -- 如 year=2026/month=12/day=11
+        symbol VARCHAR NOT NULL,
+        start_ts TIMESTAMP,
+        end_ts TIMESTAMP,
+        row_count BIGINT NOT NULL DEFAULT 0,
+        file_count INTEGER NOT NULL DEFAULT 0,
+        updated_at TIMESTAMP DEFAULT current_timestamp,
+        PRIMARY KEY (dataset, partition_key, symbol)
     )
     """,
     "CREATE SEQUENCE IF NOT EXISTS ingest_log_id_seq START 1",
@@ -149,6 +177,7 @@ _ATTRIBUTE_SCHEMA = pa.schema(
         pa.field("valid_to", pa.date32()),
     ]
 )
+_ATTRIBUTE_HISTORY_TABLE = "security_attribute_history"
 
 _CALENDAR_COLUMNS = ("trade_date", "is_open", "prev_trade_date", "next_trade_date")
 _CALENDAR_SCHEMA = pa.schema(
@@ -285,7 +314,23 @@ def upsert_adjust_factors(conn: duckdb.DuckDBPyConnection, rows: list[dict]) -> 
 
 
 def upsert_security_attributes(conn: duckdb.DuckDBPyConnection, rows: list[dict]) -> int:
-    return _upsert(conn, "security_attributes", _ATTRIBUTE_COLUMNS, _ATTRIBUTE_SCHEMA, rows)
+    """写当前值，同时追加/更新历史版本（按 valid_from 区分）。"""
+    count = _upsert(conn, "security_attributes", _ATTRIBUTE_COLUMNS, _ATTRIBUTE_SCHEMA, rows)
+    if not rows:
+        return count
+    data = pa.Table.from_pylist(rows, schema=_ATTRIBUTE_SCHEMA)
+    conn.register("_attribute_rows", data)
+    try:
+        conn.execute(
+            f"INSERT OR REPLACE INTO {_ATTRIBUTE_HISTORY_TABLE} "
+            "(symbol, attr_key, attr_value, value_type, source, valid_from, valid_to, updated_at) "
+            "SELECT symbol, attr_key, attr_value, value_type, source, "
+            "COALESCE(valid_from, DATE '1970-01-01'), valid_to, current_timestamp "
+            "FROM _attribute_rows"
+        )
+    finally:
+        conn.unregister("_attribute_rows")
+    return count
 
 
 def log_ingest(

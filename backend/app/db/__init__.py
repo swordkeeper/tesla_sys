@@ -22,6 +22,7 @@ import pyarrow as pa
 
 from app.core.config import get_settings
 from app.db import catalog
+from app.db.calendar_store import CalendarStore
 from app.db.datasets import (
     DATASETS,
     TIMEFRAME_ORDER,
@@ -39,6 +40,7 @@ class MarketStore:
         self.data_dir: Path = root.resolve()
         self.catalog_path: Path = self.data_dir / "catalog.duckdb"
         self.lake_root: Path = self.data_dir / "lake"
+        self._ready = False
 
     # ---- 初始化与状态 ----
 
@@ -51,6 +53,7 @@ class MarketStore:
             catalog.init_catalog(con, self.lake_root)
         finally:
             con.close()
+        self._ready = True
 
         return {
             "data_dir": str(self.data_dir),
@@ -67,8 +70,22 @@ class MarketStore:
         }
 
     def _ensure_initialized(self) -> None:
+        if self._ready:
+            return
         if not self.catalog_path.exists():
             self.initialize()
+            return
+        con = catalog.connect(self.catalog_path, read_only=True)
+        try:
+            row = con.execute(
+                "SELECT value FROM schema_meta WHERE key = 'schema_version'"
+            ).fetchone()
+        finally:
+            con.close()
+        if not row or row[0] != catalog.SCHEMA_VERSION:
+            self.initialize()
+        else:
+            self._ready = True
 
     @property
     def timeframes(self) -> tuple[str, ...]:
@@ -261,6 +278,26 @@ class MarketStore:
         sql += " ORDER BY symbol, attr_key"
         return query(self.catalog_path, sql, params)
 
+    def read_security_attribute_history(
+        self,
+        symbol: str | None = None,
+        attr_key: str | None = None,
+    ) -> pa.Table:
+        self._ensure_initialized()
+        sql = (
+            "SELECT symbol, attr_key, attr_value, value_type, source, valid_from, "
+            "valid_to, updated_at FROM security_attribute_history WHERE 1 = 1"
+        )
+        params: list[object] = []
+        if symbol:
+            sql += " AND symbol = ?"
+            params.append(symbol)
+        if attr_key:
+            sql += " AND attr_key = ?"
+            params.append(attr_key)
+        sql += " ORDER BY symbol, attr_key, valid_from"
+        return query(self.catalog_path, sql, params)
+
     # ---- 回测友好接口 ----
 
     def query(self, sql: str, params: list[object] | None = None) -> pa.Table:
@@ -273,3 +310,7 @@ class MarketStore:
             return DATASETS[name]
         except KeyError as exc:
             raise ValueError(f"未知数据集 {name!r}") from exc
+
+    def calendar_store(self) -> CalendarStore:
+        """返回与当前数据目录配套的交易日历库。"""
+        return CalendarStore(self.data_dir / "calendar.duckdb")

@@ -98,16 +98,17 @@ def _write_parquet(table: pa.Table, directory: Path, filename: str) -> Path:
     return final_path
 
 
-def _refresh_coverage(
+def _refresh_partition_stats(
     conn: duckdb.DuckDBPyConnection,
     lake_root: Path,
     spec: DatasetSpec,
-    symbols: list[str],
+    partitions: list[str],
 ) -> None:
-    if not symbols:
-        return
-    glob = (lake_root / spec.name / "**" / "*.parquet").as_posix().replace("'", "''")
-    placeholders = ", ".join("?" for _ in symbols)
+    """只重算受影响分区的统计，再聚合到 data_coverage。
+
+    每日增量写入通常只涉及 1 个分区，避免扫描整个数据集。
+    """
+    affected_symbols: set[str] = set()
     time_column = spec.time_column
     if time_column == "trade_date":
         min_expr = f"min(CAST({time_column} AS TIMESTAMP))"
@@ -116,20 +117,51 @@ def _refresh_coverage(
         min_expr = f"min({time_column})"
         max_expr = f"max({time_column})"
 
-    rows = conn.execute(
-        f"SELECT symbol, {min_expr}, {max_expr}, count(*), count(DISTINCT filename) "
-        f"FROM read_parquet('{glob}', filename = true, hive_partitioning = true) "
-        f"WHERE symbol IN ({placeholders}) GROUP BY symbol",
-        symbols,
-    ).fetchall()
-
-    for symbol, start_ts, end_ts, row_count, file_count in rows:
+    for partition in sorted(set(partitions)):
+        old_symbols = [
+            row[0]
+            for row in conn.execute(
+                "SELECT symbol FROM partition_stats WHERE dataset = ? AND partition_key = ?",
+                [spec.name, partition],
+            ).fetchall()
+        ]
+        affected_symbols.update(old_symbols)
         conn.execute(
-            "INSERT OR REPLACE INTO data_coverage "
-            "(dataset, symbol, start_ts, end_ts, row_count, file_count, updated_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, current_timestamp)",
-            [spec.name, symbol, start_ts, end_ts, row_count, int(file_count)],
+            "DELETE FROM partition_stats WHERE dataset = ? AND partition_key = ?",
+            [spec.name, partition],
         )
+
+        glob = (lake_root / spec.name / partition / "*.parquet").as_posix()
+        glob = glob.replace("'", "''")
+        rows = conn.execute(
+            f"SELECT symbol, {min_expr}, {max_expr}, count(*), count(DISTINCT filename) "
+            f"FROM read_parquet('{glob}', filename = true) GROUP BY symbol"
+        ).fetchall()
+        for symbol, start_ts, end_ts, row_count, file_count in rows:
+            affected_symbols.add(symbol)
+            conn.execute(
+                "INSERT INTO partition_stats "
+                "(dataset, partition_key, symbol, start_ts, end_ts, row_count, file_count, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, current_timestamp)",
+                [spec.name, partition, symbol, start_ts, end_ts, int(row_count), int(file_count)],
+            )
+
+    if not affected_symbols:
+        return
+    symbols = sorted(affected_symbols)
+    placeholders = ", ".join("?" for _ in symbols)
+    conn.execute(
+        f"DELETE FROM data_coverage WHERE dataset = ? AND symbol IN ({placeholders})",
+        [spec.name, *symbols],
+    )
+    conn.execute(
+        f"INSERT INTO data_coverage "
+        "(dataset, symbol, start_ts, end_ts, row_count, file_count, updated_at) "
+        f"SELECT dataset, symbol, min(start_ts), max(end_ts), sum(row_count), "
+        f"sum(file_count), current_timestamp FROM partition_stats "
+        f"WHERE dataset = ? AND symbol IN ({placeholders}) GROUP BY dataset, symbol",
+        [spec.name, *symbols],
+    )
 
 
 def write_dataset(
@@ -151,6 +183,7 @@ def write_dataset(
     symbols = sorted(set(table.column("symbol").to_pylist()))
     started_at = datetime.now()
     touched: list[str] = []
+    had_files = _dataset_has_files(lake_root, spec)
 
     try:
         for partition in sorted(set(partition_paths)):
@@ -180,8 +213,9 @@ def write_dataset(
 
         conn = duckdb.connect(str(db_path))
         try:
-            refresh_views(conn, lake_root)
-            _refresh_coverage(conn, lake_root, spec, symbols)
+            if not had_files:
+                refresh_views(conn, lake_root)
+            _refresh_partition_stats(conn, lake_root, spec, touched)
             log_ingest(
                 conn,
                 dataset=spec.name,

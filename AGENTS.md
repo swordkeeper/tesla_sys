@@ -43,6 +43,7 @@ tesla_sys/
 │   └── .env.example
 ├── data/                        # 本地数据库与行情数据（不入版本库）
 │   ├── catalog.duckdb           # 元数据/查询视图
+│   ├── calendar.duckdb          # 交易日历（独立空库，动态写入）
 │   └── lake/                    # Parquet 数据湖（按时间分区）
 ├── frontend/
 │   ├── src/views/StockBoard.vue # 行情面板
