@@ -2,7 +2,7 @@
 
 > 记录本项目安装的**语言级依赖包**：包名、版本、直接/传递、用途。
 > 规则：安装、升级、移除任何包，都必须更新本文件对应表格与「变更记录」。
-> 最后更新：2026-12-10｜环境：conda `tesla`（Python 3.11.18）
+> 最后更新：2026-12-11｜环境：conda `tesla`（Python 3.11.18）
 
 ---
 
@@ -18,6 +18,10 @@
 | fastapi | 0.167.0 | Web 框架，提供 REST 接口与自动 `/docs` 文档 |
 | uvicorn | 0.56.0 | ASGI 服务器，运行 FastAPI（`[standard]` 含性能扩展） |
 | pydantic-settings | 2.16.4 | 配置管理，从环境变量 / `.env` 读取 `TESLA_*` |
+| duckdb | 2.0.1 | 嵌入式列式数据库：元数据表 + 直接查询 Parquet 数据湖 |
+| pyarrow | 26.0.1 | Arrow / Parquet 读写，数据库表结构与文件读写底层 |
+| numpy | 2.4.6 | 数值计算；通达信 TQ 接口依赖 |
+| pandas | 3.1.2 | DataFrame；通达信 TQ 接口返回结构依赖 |
 
 ### 1.2 传递依赖（自动安装，勿手动改）
 
@@ -41,6 +45,8 @@
 | python-dotenv | 1.2.4 | `.env` 文件解析（pydantic-settings 使用） |
 | packaging | 26.3 | 版本号解析 |
 | opentelemetry-api | 1.46.1 | 可观测性 API（uvicorn 依赖） |
+| python-dateutil | 4.0.0 | 日期解析（pandas 依赖） |
+| tzdata | 2026.6 | 时区数据（pandas 依赖） |
 
 > 以 `conda run -n tesla python -m pip freeze` 输出为准。
 
@@ -90,3 +96,5 @@
 | 2026-12-10 | 安装 | npm：vue/element-plus/vite/typescript/vue-tsc/@vitejs/plugin-vue | 前端骨架 |
 | 2026-12-11 | 重装 | 新机器 `frontend` 执行 `npm install`（71 个包，版本取自 `package-lock.json`，与上表一致） | 克隆仓库后还原前端依赖 |
 | 2026-12-11 | 安装 | 新机器 `tesla` 环境安装 `backend/requirements.txt`：fastapi 0.167.0、uvicorn 0.56.0、pydantic 2.14.4、pydantic-settings 2.16.4、starlette 1.10.0、idna 3.22（其余同上表） | 运行后端服务 |
+| 2026-12-11 | 安装 | Python：duckdb 2.0.1、pyarrow 26.0.1 | 本地行情数据库（DuckDB + Parquet 数据湖） |
+| 2026-12-11 | 安装 | Python：numpy 2.4.6、pandas 3.1.2（及 python-dateutil 4.0.0、tzdata 2026.6） | 通达信 TQ 接口依赖（tqcenter 导入即需要） |

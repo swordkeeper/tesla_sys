@@ -19,9 +19,13 @@ const clock = computed(() =>
   now.value.toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })
 )
 
-const dateText = computed(() =>
-  now.value.toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' })
-)
+const pad2 = (n: number) => String(n).padStart(2, '0')
+
+const dateText = computed(() => {
+  const d = now.value
+  const weekday = ['日', '一', '二', '三', '四', '五', '六'][d.getDay()]
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} 星期${weekday}`
+})
 </script>
 
 <template>
@@ -105,6 +109,14 @@ const dateText = computed(() =>
       </main>
     </div>
   </div>
+
+  <footer class="footer">
+    <span class="footer-brand">TESLA SYS · 股票辅助系统</span>
+    <span class="footer-meta">
+      <span>数据源 <b>MOCK</b></span>
+      <span>版本 <b>v0.1.0</b></span>
+    </span>
+  </footer>
 </template>
 
 <style scoped>
@@ -254,6 +266,7 @@ const dateText = computed(() =>
   flex-direction: column;
   flex: 1;
   min-width: 0;
+  padding-bottom: 46px;
 }
 
 .topbar {
@@ -338,6 +351,45 @@ const dateText = computed(() =>
   box-shadow: 0 30px 60px -40px rgba(6, 40, 62, 0.7);
 }
 
+/* ---------- 固定页脚 ---------- */
+.footer {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 244px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 46px;
+  padding: 0 30px;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(20, 72, 110, 0.55);
+  backdrop-filter: blur(16px);
+  color: rgba(226, 240, 250, 0.7);
+  font-size: 12px;
+}
+
+.footer-brand {
+  font-size: 11.5px;
+  letter-spacing: 0.14em;
+  color: #cfe9dd;
+}
+
+.footer-meta {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+}
+
+.footer-meta b {
+  margin-left: 4px;
+  font-family: ui-monospace, 'Cascadia Mono', monospace;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: #b5f0d2;
+}
+
 @media (max-width: 960px) {
   .shell {
     flex-direction: column;
@@ -372,6 +424,11 @@ const dateText = computed(() =>
   .content {
     padding-left: 16px;
     padding-right: 16px;
+  }
+
+  .footer {
+    left: 0;
+    padding: 0 16px;
   }
 
   .content {

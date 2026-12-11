@@ -17,7 +17,7 @@
 | 提交身份 | `swordkeeper <swordkeeper@users.noreply.github.com>`（仅仓库级配置） |
 | 运行环境 | Windows / PowerShell 5；Miniconda，conda 环境 `tesla`（Python 3.11） |
 | 技术栈 | 后端 FastAPI；前端 Vue 3 + Vite + TypeScript + Element Plus |
-| 当前阶段 | 前后端骨架已跑通（mock 行情）；数据库与真实数据源按要求暂不接入 |
+| 当前阶段 | 前后端骨架已跑通（mock 行情）；本地数据库框架已建立（DuckDB + Parquet，暂无真实数据） |
 | 项目根目录 | `c:\projects\tesla_sys` |
 | 架构文档 | [docs/architecture.md](docs/architecture.md) |
 
@@ -37,9 +37,13 @@ tesla_sys/
 │   │   ├── api/v1/endpoints/    # 接口：health、stocks
 │   │   ├── services/            # 业务逻辑
 │   │   ├── providers/           # 数据源抽象 + mock 实现
+│   │   ├── db/                  # 本地数据库（DuckDB 目录库 + Parquet 数据湖）
 │   │   └── schemas/             # Pydantic 模型
 │   ├── requirements.txt
 │   └── .env.example
+├── data/                        # 本地数据库与行情数据（不入版本库）
+│   ├── catalog.duckdb           # 元数据/查询视图
+│   └── lake/                    # Parquet 数据湖（按时间分区）
 ├── frontend/
 │   ├── src/views/StockBoard.vue # 行情面板
 │   ├── src/api/client.ts        # 接口封装

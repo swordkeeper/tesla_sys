@@ -10,9 +10,9 @@
 | 项 | 说明 |
 | --- | --- |
 | 系统目标 | 辅助用户获取股票数据 → 分析 → 存档，最终形成个人可用的研究工具 |
-| 当前阶段 | 前后端骨架已跑通，行情使用 **mock 占位数据** |
-| 明确不做（当前） | 数据库、真实行情源、用户体系、交易下单 |
-| 后续可扩展 | AKShare/Tushare 数据源、数据库持久化、指标与策略分析模块 |
+| 当前阶段 | 前后端骨架已跑通，行情使用 **mock 占位数据**；本地数据库框架已建好（暂无真实数据） |
+| 明确不做（当前） | 真实行情源、用户体系、交易下单 |
+| 后续可扩展 | AKShare/Tushare 数据源、指标与策略分析模块、回测引擎 |
 
 ---
 
@@ -24,7 +24,7 @@
 | 后端 | FastAPI + Uvicorn + Pydantic v2 | 自动生成 `/docs` 交互文档 |
 | 前端 | Vue 3 + Vite 6 + TypeScript + Element Plus | 数据面板类界面 |
 | 通信 | REST + JSON，开发期 Vite 代理 `/api` | 无跨域配置负担 |
-| 存储 | 暂无（按要求先不建库） | 数据源以接口抽象，便于后续替换 |
+| 存储 | DuckDB（元数据/查询） + Parquet 数据湖（行情明细） | 列式存储、按时间分区，适合大容量与回测 |
 
 ---
 
@@ -42,11 +42,12 @@
 │  api/v1/endpoints  ← 路由与参数校验           │
 │  services          ← 业务逻辑（组装/计算）     │
 │  providers         ← 数据源抽象 + 实现         │
+│  db                ← 数据库读写（DuckDB+Parquet）│
 │  schemas           ← Pydantic 数据模型         │
 │  core.config       ← 配置（env 前缀 TESLA_）   │
 └───────────────────┬─────────────────────────┘
-                    │ 未来：外部行情 API / 数据库
-              （mock / akshare / tushare）
+                    │ 未来：外部行情 API / 本地行情库
+              （mock / akshare / tushare → data/）
 ```
 
 **依赖方向单向向下**：endpoints → services → providers/schemas，禁止反向依赖。
@@ -62,6 +63,7 @@
 | [backend/app/api/v1/endpoints/](backend/app/api/v1/endpoints) | 各资源接口实现 |
 | [backend/app/services/](backend/app/services) | 业务逻辑，不直接依赖具体数据源 |
 | [backend/app/providers/](backend/app/providers) | 数据源接口与实现（`base.py` / `mock.py`） |
+| [backend/app/db/](backend/app/db) | 本地数据库：DuckDB 目录库 + Parquet 数据湖读写 |
 | [backend/app/schemas/](backend/app/schemas) | 请求/响应模型 |
 | [backend/app/core/config.py](backend/app/core/config.py) | 配置中心，支持 `.env` |
 | [frontend/src/views/](frontend/src/views) | 页面视图 |
@@ -132,3 +134,97 @@ npm run dev
 2. 读相关代码后动手；
 3. 追加日志条目（含命令、输出、失败原因）；
 4. 回复用户并说明记录编号。
+
+---
+
+## 8. 本地数据库（DuckDB + Parquet）
+
+行情数据量大（全 A 股 1 分钟线每年约 3 亿行），且回测需要按时间范围做列式扫描。
+因此采用 **DuckDB 目录库 + Parquet 数据湖** 的组合，而不是 SQLite/关系库：
+
+- **Parquet**：行情明细按列压缩（zstd）、按时间分区，扫描快、体积小、可增量追加；
+- **DuckDB**：嵌入式、无服务进程，直接对 Parquet 做 SQL 查询（分区裁剪 + 谓词下推），
+  同时存放"小表"（证券信息、交易日历、复权因子、数据覆盖、入库日志）；
+- 单文件目录库 + 纯文件数据湖，全部落在项目 `data/` 下，可直接备份/迁移。
+
+### 8.1 目录与文件
+
+```
+data/                                   # 默认由 TESLA_DATA_DIR 覆盖
+├── catalog.duckdb                      # 元数据 + 查询视图
+└── lake/
+    ├── ticks/year=2026/month=12/day=11/part-00000.parquet
+    ├── bars_1m/year=2026/month=12/part-00000.parquet
+    ├── bars_5m/...  bars_30m/...
+    ├── bars_1d/year=2026/part-00000.parquet
+    ├── bars_1w/...  bars_1mo/...
+    └── daily_extra/year=2026/part-00000.parquet
+```
+
+### 8.2 数据集
+
+| 数据集 | 内容 | 分区 | 主键 |
+| --- | --- | --- | --- |
+| `ticks` | 分时/逐笔快照（价格、成交量、盘口） | 日 | symbol + ts |
+| `bars_1m` / `bars_5m` / `bars_30m` | 分钟 K 线 | 月 | symbol + ts |
+| `bars_1d` / `bars_1w` / `bars_1mo` | 日/周/月 K 线 | 年 | symbol + ts |
+| `daily_extra` | 每日估值、市值、换手等；扩展指标放 `extras` JSON | 年 | symbol + trade_date |
+
+K 线统一列：`symbol, ts, open, high, low, close, pre_close, volume, amount, trade_count, vwap`。
+
+### 8.3 约定
+
+- **代码格式**：`600519.SH`、`000001.SZ`、`000300.SH`（交易所后缀统一）；
+- **时间**：全部为北京时间（naive `TIMESTAMP`），日线 `ts` 取当日 15:00；
+- **价格**：只存原始价（不复权），复权因子放 `adjust_factors` 表，回测时再计算；
+- **写入语义**：默认 `replace`，按主键去重后重写受影响分区，重复入库不会产生重复行；
+  `append` 仅用于一次性高速导入；
+- **元数据表**：`securities`（证券信息，`extras` 可放零散扩展字段）、
+  `security_attributes`（证券扩展属性，key-value，新增字段不用改表）、
+  `trading_calendar`（交易日历）、`adjust_factors`（复权因子）、
+  `data_coverage`（覆盖范围）、`ingest_log`（入库日志）。
+
+### 8.4 初始化与使用
+
+```powershell
+conda activate tesla
+cd backend
+python -m app.db.init_db                 # 建 data/ 目录、catalog.duckdb 与数据集视图
+```
+
+```python
+from app.db import MarketStore
+
+store = MarketStore()                    # 默认使用项目 data/
+store.write_bars("1d", rows)             # rows: list[dict] 或 pyarrow.Table
+table = store.read_bars("1d", "600519.SH", start="2026-01-01", end="2026-12-31")
+table.to_pylist()
+
+# 回测可直接写 SQL（视图名 = 数据集名）
+store.query("SELECT symbol, avg(amount) FROM bars_1d GROUP BY symbol")
+```
+
+新增数据类型时，只需在 [backend/app/db/datasets.py](backend/app/db/datasets.py)
+添加一个 `DatasetSpec`（schema、主键、分区粒度），初始化后自动建视图。
+
+### 8.5 扩展方式（新增股票相关数据）
+
+数据库按"改代码不改结构"的思路设计，后续发现新数据时按规模走不同通道：
+
+| 新数据形态 | 存放位置 | 操作 |
+| --- | --- | --- |
+| 证券的零散/试验性属性（如风险标签、自定义标记） | `securities.extras`（JSON 文本） | 直接写入，无需改表 |
+| 证券的结构化慢变属性（概念、指数成分、股东、分类等） | `security_attributes`（symbol + attr_key） | `upsert_security_attributes`，新增 key 即可 |
+| 每日少量指标（新增估值、资金流字段） | `daily_extra.extras`（JSON 文本） | 直接写入，旧字段不变 |
+| 成规模的时间序列（龙虎榜、公告、资金流向、财务等） | 新建 Parquet 数据集 | 在 `datasets.py` 加 `DatasetSpec`，初始化自动建视图 |
+| 元数据表结构本身要变 | DuckDB 表 | 在 `catalog.py` 增加幂等迁移，并提升 `SCHEMA_VERSION` |
+
+JSON 字段可直接用 DuckDB 查询：
+
+```sql
+SELECT symbol, json_extract_string(extras, '$.climate_risk') FROM securities;
+SELECT symbol, json_extract_string(attr_value, '$[0]')
+FROM security_attributes WHERE attr_key = 'concept';
+```
+
+这样新增数据既不会破坏已有表结构，也不会影响已有回测查询。
