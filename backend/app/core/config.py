@@ -1,8 +1,12 @@
 """应用配置（通过环境变量或 backend/.env 覆盖，前缀 TESLA_）。"""
 
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# 项目根目录（config.py 位于 backend/app/core/ 下）
+_PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 
 class Settings(BaseSettings):
@@ -22,6 +26,9 @@ class Settings(BaseSettings):
 
     # 行情数据提供方：mock（占位）| akshare | tushare（后续接入）
     data_provider: str = "mock"
+
+    # 本地数据库根目录（DuckDB 元数据 + Parquet 数据湖），默认项目根目录下 data/
+    data_dir: Path = _PROJECT_ROOT / "data"
 
 
 @lru_cache

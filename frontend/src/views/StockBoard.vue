@@ -1,13 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { api, type HealthInfo, type StockSummary } from '../api/client'
+import { api, type StockSummary } from '../api/client'
 
 const stocks = ref<StockSummary[]>([])
-const health = ref<HealthInfo | null>(null)
 const loading = ref(false)
 const error = ref('')
-const keyword = ref('')
 
 // 占位数据：主要指数点位与涨幅（后续接真实数据源时替换）
 const indexes = [
@@ -17,27 +15,11 @@ const indexes = [
   { name: '创业板指', point: 2287.11, change_pct: -0.35 },
   { name: '科创50', point: 1024.77, change_pct: 1.12 },
 ]
-const pad2 = (n: number) => String(n).padStart(2, '0')
-
-const refreshedDate = ref('')
-const refreshedTime = ref('')
-
-function stampNow() {
-  const d = new Date()
-  refreshedDate.value = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`
-  refreshedTime.value = `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`
-}
-
-stampNow()
-
 async function load() {
   loading.value = true
   error.value = ''
   try {
-    const [h, list] = await Promise.all([api.health(), api.listStocks()])
-    health.value = h
-    stocks.value = list
-    stampNow()
+    stocks.value = await api.listStocks()
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
     ElMessage.error('加载行情失败，请确认后端已启动')
@@ -47,13 +29,6 @@ async function load() {
 }
 
 onMounted(load)
-
-const filtered = computed(() => {
-  const raw = keyword.value.trim()
-  if (!raw) return stocks.value
-  const kw = raw.toUpperCase()
-  return stocks.value.filter((s) => s.symbol.toUpperCase().includes(kw) || s.name.includes(raw))
-})
 
 const upCount = computed(() => stocks.value.filter((s) => s.change_pct > 0).length)
 const downCount = computed(() => stocks.value.filter((s) => s.change_pct < 0).length)
@@ -93,34 +68,19 @@ function tone(v: number) {
 <template>
   <section class="board">
     <div class="board-head">
-      <div>
-        <h2>市场行情</h2>
-        <p class="sub">
-          日期：<span class="mono">{{ refreshedDate }}</span>
-          <span class="sep">·</span>
-          时间：<span class="mono">{{ refreshedTime }}</span>
-        </p>
-      </div>
-
-      <div class="actions">
-        <div class="search">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
-            <circle cx="11" cy="11" r="6.5" />
-            <path d="m16 16 4 4" />
-          </svg>
-          <input v-model="keyword" type="text" placeholder="搜索代码 / 名称" />
+      <article class="index-card">
+        <div class="index-card-head">
+          <span class="index-card-title">主要指数</span>
         </div>
 
-        <button class="btn" :disabled="loading" @click="load">
-          <span class="btn-dot" :class="{ spinning: loading }"></span>
-          {{ loading ? '刷新中' : '刷新' }}
-        </button>
-
-        <span class="provider">
-          <i class="pulse"></i>
-          {{ health?.provider ?? 'connecting' }}
-        </span>
-      </div>
+        <div class="index-grid">
+          <div v-for="idx in indexes" :key="idx.name" class="index-item">
+            <span class="idx-name">{{ idx.name }}</span>
+            <span class="idx-chg" :class="tone(idx.change_pct)">{{ signed(idx.change_pct) }}%</span>
+            <span class="idx-point">{{ idx.point.toFixed(2) }}</span>
+          </div>
+        </div>
+      </article>
     </div>
 
     <div v-if="error" class="error-banner">
@@ -129,14 +89,6 @@ function tone(v: number) {
     </div>
 
     <div class="kpis">
-      <div class="kpi kpi-index">
-        <div v-for="idx in indexes" :key="idx.name" class="index-item">
-          <span class="idx-name">{{ idx.name }}</span>
-          <span class="idx-chg" :class="tone(idx.change_pct)">{{ signed(idx.change_pct) }}%</span>
-          <span class="idx-point">{{ idx.point.toFixed(2) }}</span>
-        </div>
-      </div>
-
       <div class="kpi">
         <div class="kpi-label">下跌家数</div>
         <div class="kpi-value down">{{ downCount }}</div>
@@ -160,7 +112,7 @@ function tone(v: number) {
       <div class="panel">
         <div class="panel-head">
           <div class="panel-title">行情列表</div>
-          <div class="panel-meta">{{ filtered.length }} 条</div>
+          <div class="panel-meta">{{ stocks.length }} 条</div>
         </div>
 
         <div class="table-wrap">
@@ -181,8 +133,8 @@ function tone(v: number) {
               </tr>
             </tbody>
 
-            <tbody v-else-if="filtered.length">
-              <tr v-for="row in filtered" :key="row.symbol">
+            <tbody v-else-if="stocks.length">
+              <tr v-for="row in stocks" :key="row.symbol">
                 <td><span class="sym">{{ row.symbol }}</span></td>
                 <td><span class="name">{{ row.name }}</span></td>
                 <td class="ta-r"><span class="price">{{ row.price.toFixed(2) }}</span></td>
@@ -201,9 +153,7 @@ function tone(v: number) {
 
             <tbody v-else>
               <tr>
-                <td colspan="5" class="empty">
-                  {{ stocks.length ? '没有匹配的标的' : '暂无行情数据' }}
-                </td>
+                <td colspan="5" class="empty">暂无行情数据</td>
               </tr>
             </tbody>
           </table>
@@ -283,149 +233,55 @@ function tone(v: number) {
 /* ---------- 标题区 ---------- */
 .board-head {
   display: flex;
-  align-items: flex-end;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 18px;
+  gap: 16px;
   flex-wrap: wrap;
 }
 
-h2 {
-  margin: 0;
-  font-size: 27px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  color: var(--text);
+/* 大标签卡：主要指数 */
+.index-card {
+  flex: 1 1 480px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 16px 14px;
+  border: 1px solid rgba(56, 150, 110, 0.22);
+  border-radius: var(--radius);
+  background: linear-gradient(160deg, #eaf8f0, #e1f3e8);
+  box-shadow: var(--shadow);
 }
 
-.sub {
-  margin: 7px 0 0;
-  font-size: 13px;
-  color: var(--text-3);
-}
-
-.mono {
-  font-family: ui-monospace, 'Cascadia Mono', monospace;
-  color: var(--text-2);
-}
-
-.sub .sep {
-  margin: 0 8px;
-  color: var(--text-3);
-  opacity: 0.7;
-}
-
-.actions {
+.index-card-head {
   display: flex;
   align-items: center;
-  gap: 10px;
+  justify-content: space-between;
+  gap: 12px;
 }
 
-.search {
-  position: relative;
-}
-
-.search svg {
-  position: absolute;
-  top: 50%;
-  left: 12px;
-  width: 15px;
-  height: 15px;
-  color: var(--text-3);
-  transform: translateY(-50%);
-  pointer-events: none;
-}
-
-.search input {
-  width: 232px;
-  height: 38px;
-  padding: 0 13px 0 35px;
-  border: 1px solid var(--border);
-  border-radius: 11px;
-  outline: none;
-  background: rgba(255, 255, 255, 0.96);
-  color: var(--text);
-  font-size: 13px;
-  box-shadow: 0 2px 8px -6px rgba(23, 80, 110, 0.18);
-  transition: border-color 0.2s, box-shadow 0.2s, background 0.2s;
-}
-
-.search input::placeholder {
-  color: var(--text-3);
-}
-
-.search input:focus {
-  border-color: rgba(56, 191, 124, 0.55);
-  background: rgba(255, 255, 255, 1);
-  box-shadow: 0 0 0 3px rgba(56, 191, 124, 0.18);
-}
-
-.btn {
+.index-card-title {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  height: 38px;
-  padding: 0 18px;
-  border: 1px solid rgba(30, 150, 100, 0.3);
-  border-radius: 11px;
-  background: linear-gradient(135deg, #46ca8b, #2fae74);
-  color: #f6fffb;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  box-shadow: 0 12px 24px -16px rgba(24, 120, 80, 0.3);
-  transition: transform 0.2s, opacity 0.2s, box-shadow 0.2s;
+  gap: 9px;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: #245a48;
 }
 
-.btn:hover:not(:disabled) {
-  transform: translateY(-1px);
-  box-shadow: 0 16px 28px -16px rgba(24, 120, 80, 0.4);
+.index-card-title::before {
+  content: '';
+  width: 4px;
+  height: 16px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #46ca8b, #2fae74);
 }
 
-.btn:disabled {
-  opacity: 0.65;
-  cursor: not-allowed;
-}
-
-.btn-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #f6fffb;
-  opacity: 0.9;
-}
-
-.btn-dot.spinning {
-  animation: blink 0.9s infinite;
-}
-
-@keyframes blink {
-  50% {
-    opacity: 0.15;
-  }
-}
-
-.provider {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 38px;
-  padding: 0 14px;
-  border: 1px solid var(--border);
-  border-radius: 11px;
-  background: rgba(255, 255, 255, 0.96);
-  color: var(--text-2);
-  font-size: 11.5px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  box-shadow: 0 2px 8px -6px rgba(23, 80, 110, 0.18);
-}
-
-.pulse {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--down);
-  animation: pulse 2.1s infinite;
+.index-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
 }
 
 /* ---------- 错误提示 ---------- */
@@ -448,7 +304,7 @@ h2 {
 /* ---------- KPI ---------- */
 .kpis {
   display: grid;
-  grid-template-columns: minmax(0, 1.6fr) repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px;
 }
 
@@ -519,45 +375,38 @@ h2 {
   color: var(--text-3);
 }
 
-/* 指数条：5 个指数挤在同一张卡里 */
-.kpi-index {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px;
-  padding: 14px 14px;
-}
-
+/* 大标签卡内的单个指数（浅色小标签） */
 .index-item {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
+  align-items: flex-start;
   gap: 4px;
-  flex: 1 1 0;
   min-width: 0;
-  text-align: center;
+  padding: 12px 15px 13px;
+  border: 1px solid rgba(56, 150, 110, 0.14);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.55);
 }
 
 .idx-name {
-  font-size: 10.5px;
+  font-size: 13px;
   letter-spacing: 0.01em;
   color: #4f7a6b;
   white-space: nowrap;
 }
 
 .idx-chg {
-  font-size: 16px;
+  font-size: 28px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.04em;
-  line-height: 1.1;
+  line-height: 1.08;
   white-space: nowrap;
 }
 
 .idx-point {
   font-family: ui-monospace, 'Cascadia Mono', monospace;
-  font-size: 9.5px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.04em;
   color: var(--text-3);
@@ -906,10 +755,6 @@ tbody tr:hover {
 }
 
 @media (max-width: 1240px) {
-  .kpis {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -920,24 +765,8 @@ tbody tr:hover {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .actions {
-    width: 100%;
-  }
-
-  .search {
-    flex: 1;
-  }
-
-  .search input {
-    width: 100%;
-  }
-
-  .provider {
-    display: none;
-  }
-
-  h2 {
-    font-size: 23px;
+  .index-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 </style>
