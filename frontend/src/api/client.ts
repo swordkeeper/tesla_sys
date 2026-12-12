@@ -15,6 +15,20 @@ export interface HealthInfo {
   provider: string
 }
 
+export interface NoteQuestion {
+  code: string
+  date: string
+  stars: number
+  content: string
+}
+
+export interface NoteStatement {
+  id: number
+  date: string
+  time: string
+  content: string
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {
     headers: { 'Content-Type': 'application/json' },
@@ -30,4 +44,13 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   health: () => request<HealthInfo>('/health'),
   listStocks: () => request<StockSummary[]>('/stocks'),
+
+  listQuestions: (stars?: number) =>
+    request<NoteQuestion[]>(`/notes/questions${stars ? `?stars=${stars}` : ''}`),
+  createQuestion: (body: { content: string; stars: number }) =>
+    request<NoteQuestion>('/notes/questions', { method: 'POST', body: JSON.stringify(body) }),
+
+  listStatements: () => request<NoteStatement[]>('/notes/statements'),
+  createStatement: (body: { content: string }) =>
+    request<NoteStatement>('/notes/statements', { method: 'POST', body: JSON.stringify(body) }),
 }

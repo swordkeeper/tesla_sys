@@ -1,6 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import StockBoard from './views/StockBoard.vue'
+import FupanBoard from './views/FupanBoard.vue'
+
+type ViewKey = 'market' | 'notes'
+
+const view = ref<ViewKey>('market')
+const pageTitle = computed(() => (view.value === 'market' ? '行情总览' : '复盘记录'))
+const crumb = computed(() => `股票辅助系统 / ${view.value === 'market' ? '工作台' : '复盘记录'}`)
 
 const now = ref(new Date())
 let timer: number | undefined
@@ -38,11 +45,20 @@ const dateText = computed(() =>
       <nav class="nav">
         <div class="nav-label">工作台</div>
 
-        <div class="nav-item active">
+        <div class="nav-item" :class="{ active: view === 'market' }" @click="view = 'market'">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
             <path d="M4 19V9M10 19V5M16 19v-6M22 19V8" />
           </svg>
           <span>行情总览</span>
+        </div>
+
+        <div class="nav-item" :class="{ active: view === 'notes' }" @click="view = 'notes'">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M5 4.5h9.5L19 9v10.5H5z" />
+            <path d="M14 4.5V9h5" />
+            <path d="M8 13h8M8 16.5h5" />
+          </svg>
+          <span>复盘记录</span>
         </div>
 
         <div class="nav-item disabled" title="规划中">
@@ -84,8 +100,8 @@ const dateText = computed(() =>
     <div class="workspace">
       <header class="topbar">
         <div class="head-left">
-          <div class="page-title">行情总览</div>
-          <div class="crumb">股票辅助系统 / 工作台</div>
+          <div class="page-title">{{ pageTitle }}</div>
+          <div class="crumb">{{ crumb }}</div>
         </div>
 
         <div class="head-right">
@@ -101,7 +117,8 @@ const dateText = computed(() =>
       </header>
 
       <main class="content">
-        <StockBoard />
+        <StockBoard v-if="view === 'market'" />
+        <FupanBoard v-else />
       </main>
     </div>
   </div>
