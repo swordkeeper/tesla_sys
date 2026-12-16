@@ -68,6 +68,22 @@ def _ensure_symbol_map() -> None:
     threading.Thread(target=_load_symbol_map, daemon=True).start()
 
 
+def _resolve_by_name(name: str) -> str:
+    """对照表里没有时，直接让 TQ 按名称匹配一次，避免新股/改名查不到代码。"""
+    try:
+        from app.providers.tdx_tq import TdxTqProvider
+
+        symbol = TdxTqProvider().match_symbol(name)
+    except Exception:  # noqa: BLE001 - TQ 不可用时按未匹配处理
+        return ""
+    if not symbol:
+        return ""
+    code = symbol.split(".")[0]
+    with _symbol_lock:
+        _name_to_code[_normalise_name(name)] = code
+    return code
+
+
 def _window_text(hwnd: int) -> str:
     buffer = ctypes.create_unicode_buffer(512)
     length = _user32.GetWindowTextW(hwnd, buffer, 512)
@@ -126,7 +142,10 @@ class TdxBridgeService:
         if name:
             _ensure_symbol_map()
         with _symbol_lock:
-            value["code"] = _name_to_code.get(_normalise_name(name), "")
+            code = _name_to_code.get(_normalise_name(name), "")
+        if name and not code:
+            code = _resolve_by_name(name)
+        value["code"] = code
         with _lock:
             _cache["at"] = now
             _cache["value"] = value

@@ -19,6 +19,11 @@ def intraday(code: str = Query(..., min_length=6, max_length=9)) -> dict[str, ob
     return IntradayService().build(code)
 
 
+@router.get("/meta", summary="股票基础信息与流通市值（TQ）")
+def stock_meta(code: str = Query(..., min_length=6, max_length=9)) -> dict[str, object]:
+    return IntradayService().meta(code)
+
+
 @router.get("/bigorders", summary="当日主力大单（同花顺 Level2）")
 def big_orders(code: str = Query(..., min_length=6, max_length=9)) -> dict[str, object]:
     return BigOrderService().build(code)

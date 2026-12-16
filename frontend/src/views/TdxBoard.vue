@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { api } from '../api/client'
-import type { BigOrderData, IntradayData } from '../api/client'
+import type { BigOrderData, IntradayData, TdxMeta } from '../api/client'
 import IntradayChart from './IntradayChart.vue'
 
 type TdxKind = 'ball' | 'dragon' | 'flow'
@@ -28,11 +28,12 @@ let orderTimer: number | undefined
 const isPlaceholder = (value: string) => !value || value === 'xxxxxx' || value === 'STOCKNAME'
 
 const shownName = computed(() => liveName.value || tdxName.value)
-const shownCode = computed(() => liveName.value ? liveCode.value : tdxCode.value)
+const shownCode = computed(() => liveCode.value || tdxCode.value)
 
 // 大红球：分时曲线 + 主力大单
 const intraday = ref<IntradayData | null>(null)
 const bigOrders = ref<BigOrderData | null>(null)
+const stockMeta = ref<TdxMeta | null>(null)
 const activeSegment = ref(0)
 const sideMode = ref<'both' | 'buy' | 'sell'>('both')
 const sideModes: { label: string; value: 'both' | 'buy' | 'sell' }[] = [
@@ -47,13 +48,17 @@ interface MoneySegment {
   max: number
 }
 
-const moneySegments: MoneySegment[] = [
+const smallCapSegments: MoneySegment[] = [
   { label: '全部', min: 0, max: Number.POSITIVE_INFINITY },
   { label: '100-300万', min: 1_000_000, max: 3_000_000 },
   { label: '300-500万', min: 3_000_000, max: 5_000_000 },
   { label: '500-1000万', min: 5_000_000, max: 10_000_000 },
-  { label: '>1000万', min: 10_000_000, max: Number.POSITIVE_INFINITY },
+  { label: '1000-3000万', min: 10_000_000, max: 30_000_000 },
+  { label: '>3000万', min: 30_000_000, max: Number.POSITIVE_INFINITY },
 ]
+
+// 金额分段固定，不随流通市值变化
+const moneySegments = computed<MoneySegment[]>(() => smallCapSegments)
 
 const volumeSegments: MoneySegment[] = [
   { label: '>6000手', min: 6000, max: Number.POSITIVE_INFINITY },
@@ -62,7 +67,13 @@ const volumeSegments: MoneySegment[] = [
   { label: '500-1000手', min: 500, max: 1000 },
 ]
 
-const segment = computed(() => moneySegments[activeSegment.value])
+const segment = computed(() => moneySegments.value[activeSegment.value] ?? moneySegments.value[0])
+
+function formatCap(value: number | null): string {
+  if (value === null || Number.isNaN(value)) return '—'
+  if (value >= 10000) return `${(value / 10000).toFixed(2)}万亿`
+  return `${value.toFixed(2)}亿`
+}
 
 function formatMoney(value: number): string {
   if (!value) return '0'
@@ -86,7 +97,7 @@ function buildStats(rows: BigOrderData['marks'], key: 'money' | 'lots', groups: 
   })
 }
 
-const moneyStats = computed(() => buildStats(bigOrders.value?.marks || [], 'money', moneySegments.slice(1)))
+const moneyStats = computed(() => buildStats(bigOrders.value?.marks || [], 'money', moneySegments.value.slice(1)))
 const volumeStats = computed(() => buildStats(bigOrders.value?.marks || [], 'lots', volumeSegments))
 
 const detailRows = computed(() => {
@@ -117,6 +128,18 @@ async function loadBigOrders(code: string) {
     bigOrders.value = await api.tdxBigOrders(code)
   } catch {
     bigOrders.value = null
+  }
+}
+
+async function loadMeta(code: string) {
+  if (!code) {
+    stockMeta.value = null
+    return
+  }
+  try {
+    stockMeta.value = await api.tdxMeta(code)
+  } catch {
+    stockMeta.value = null
   }
 }
 
@@ -157,18 +180,20 @@ onMounted(() => {
   void pollCurrent()
   // 当前股票：每秒扫描一次
   pollTimer = window.setInterval(() => void pollCurrent(), 1000)
-  // 分时曲线：数据本身是分钟级，每分钟刷新一次
+  // 分时曲线：每 20 秒刷新一次
   curveTimer = window.setInterval(() => {
     if (props.kind === 'ball') void loadIntraday(shownCode.value)
-  }, 60_000)
-  // 大红球大单：每 2 秒刷新一次
+  }, 20_000)
+  // 大红球大单：每 3 秒刷新一次（圆圈与明细表同源，一起更新）
   orderTimer = window.setInterval(() => {
     if (props.kind === 'ball') void loadBigOrders(shownCode.value)
-  }, 2_000)
-  // 切换股票时两者立即刷新
+  }, 3_000)
+  // 切换股票时：市值只取一次，同时刷新分时与大单
   watch(
     shownCode,
     (code) => {
+      activeSegment.value = 0
+      void loadMeta(code)
       void loadIntraday(code)
       void loadBigOrders(code)
     },
@@ -208,6 +233,7 @@ onUnmounted(() => {
       <div class="current-stock" aria-live="polite">
         <strong v-if="shownCode">{{ shownCode }}</strong>
         <span v-if="shownName">{{ shownName }}</span>
+        <em v-if="stockMeta">自由流通市值 {{ formatCap(stockMeta.free_cap) }}</em>
         <span v-if="!shownCode && !shownName">—</span>
       </div>
 
@@ -353,6 +379,7 @@ onUnmounted(() => {
 .tdx-tab.active { color: #216c4b; background: #fff; box-shadow: 0 4px 12px rgba(40,100,74,.1); font-weight: 600; }
 .current-stock { display: flex; align-items: baseline; justify-content: center; gap: 12px; min-width: 180px; color: #173f31; font-size: 24px; font-weight: 700; letter-spacing: .04em; line-height: 1.2; }
 .current-stock strong { font-family: ui-monospace, 'Cascadia Mono', monospace; font-size: 26px; letter-spacing: .08em; }
+.current-stock em { color: #4f7a68; font-size: 13px; font-style: normal; font-weight: 500; letter-spacing: .02em; }
 .connection-status { display: inline-flex; align-items: center; justify-self: end; gap: 8px; padding: 8px 12px; border: 1px solid rgba(113,133,125,.2); border-radius: 11px; color: #7b8983; background: rgba(255,255,255,.42); font-size: 12px; white-space: nowrap; }
 .connection-status i { width: 8px; height: 8px; border-radius: 50%; background: #a7b0ac; }
 .connection-status.online { border-color: rgba(47,174,116,.25); color: #287b55; background: rgba(239,250,244,.72); }

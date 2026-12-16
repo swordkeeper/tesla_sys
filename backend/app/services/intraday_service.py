@@ -44,8 +44,43 @@ def _to_tq_symbol(code: str) -> str:
     return f"{digits}.SZ"
 
 
+def _to_float(value: object) -> float | None:
+    try:
+        return float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+
+
 class IntradayService:
     """读取单只股票的当日分时（真实数据，按秒缓存）。"""
+
+    def meta(self, code: str) -> dict[str, object]:
+        """单只股票的基础信息与市值（只在切换股票时取一次，不轮询）。"""
+        symbol = _to_tq_symbol(code)
+        payload: dict[str, object] = {
+            "code": code,
+            "symbol": symbol,
+            "name": "",
+            "float_cap": None,
+            "free_cap": None,
+            "total_cap": None,
+            "unit": "亿",
+        }
+        try:
+            provider = _get_provider()
+            info = provider.stock_info(symbol)
+            payload["name"] = str(info.get("Name") or "")
+            more = provider.more_info(symbol)
+            payload["float_cap"] = _to_float(more.get("Ltsz"))
+            payload["total_cap"] = _to_float(more.get("Zsz"))
+            # 自由流通市值 = 自由流通股本（万股）× 现价（元）÷ 10000，结果单位亿元
+            free_lots = _to_float(more.get("FreeLtgb"))
+            price = _to_float(provider.snapshot_price(symbol))
+            if free_lots is not None and price is not None:
+                payload["free_cap"] = round(free_lots * price / 10000, 2)
+        except Exception:  # noqa: BLE001 - 取不到市值时前端按默认分段展示
+            return payload
+        return payload
 
     def build(self, code: str) -> dict[str, object]:
         global _tq_stale_until

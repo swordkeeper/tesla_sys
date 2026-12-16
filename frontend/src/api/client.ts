@@ -136,6 +136,16 @@ export interface IntradayData {
   points: IntradayPoint[]
 }
 
+export interface TdxMeta {
+  code: string
+  symbol: string
+  name: string
+  float_cap: number | null
+  free_cap: number | null
+  total_cap: number | null
+  unit: string
+}
+
 export interface BigOrderMark {
   t: string
   time: string
@@ -178,6 +188,7 @@ export const api = {
   tdxCurrent: () => request<TdxCurrent>('/tdx/current'),
   tdxIntraday: (code: string) => request<IntradayData>(`/tdx/intraday?code=${encodeURIComponent(code)}`),
   tdxBigOrders: (code: string) => request<BigOrderData>(`/tdx/bigorders?code=${encodeURIComponent(code)}`),
+  tdxMeta: (code: string) => request<TdxMeta>(`/tdx/meta?code=${encodeURIComponent(code)}`),
 
   listQuestions: (stars?: number) =>
     request<NoteQuestion[]>(`/notes/questions${stars ? `?stars=${stars}` : ''}`),

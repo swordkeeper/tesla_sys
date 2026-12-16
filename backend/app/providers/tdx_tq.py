@@ -161,6 +161,33 @@ class TdxTqProvider:
         except Exception:  # noqa: BLE001
             return {}
 
+    def more_info(self, symbol: str) -> dict:
+        """单只股票的扩展行情，含总市值 Zsz 与流通市值 Ltsz（单位：亿元）。"""
+        try:
+            return dict(self._client().get_more_info(symbol) or {})
+        except Exception:  # noqa: BLE001
+            return {}
+
+    def snapshot_price(self, symbol: str) -> str | None:
+        """最新价（TQ 快照 Now）。"""
+        try:
+            snap = self._client().get_market_snapshot(symbol) or {}
+            return snap.get("Now")
+        except Exception:  # noqa: BLE001
+            return None
+
+    def match_symbol(self, keyword: str) -> str | None:
+        """按名称或代码匹配股票，返回 600519.SH 形式。"""
+        try:
+            rows = self._client().get_match_stkinfo(keyword) or []
+        except Exception:  # noqa: BLE001
+            return None
+        for row in rows:
+            code = str((row or {}).get("Code") or "")
+            if code:
+                return code
+        return None
+
     def trading_days(
         self,
         start: date | datetime,

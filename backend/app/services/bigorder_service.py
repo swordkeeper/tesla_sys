@@ -21,8 +21,8 @@ _HEADERS = {
     "Referer": "http://stockpage.10jqka.com.cn/",
     "Accept-Encoding": "gzip",
 }
-# 页面每 2 秒轮询一次，缓存略短于轮询间隔，保证每次都能拿到新数据
-_CACHE_TTL = 1.8
+# 页面每 3 秒轮询一次，缓存略短于轮询间隔，保证每次都能拿到新数据
+_CACHE_TTL = 2.8
 _FAIL_COOLDOWN = 30.0
 
 _lock = threading.Lock()
