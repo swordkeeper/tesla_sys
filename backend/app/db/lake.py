@@ -1,12 +1,20 @@
-"""Parquet 数据湖读写：按时间分区，DuckDB 负责去重/排序/查询。
+"""Parquet 数据湖读写：双份冗余存储，DuckDB 负责去重/排序/查询。
+
+存储两种组织方式（同一份数据各存一份，互为冗余）：
+
+1. 按股票代码（便于研究单只个股的全部历史）
+    <data_dir>/market/by_symbol/<symbol>/<周期>/<文件>.parquet
+    例：by_symbol/600519.SH/1d/2026.parquet、by_symbol/600519.SH/ticks/2026-12-11.parquet
+
+2. 按日期（便于横向对比某天/某段行情的全市场）
+    <data_dir>/market/by_date/YYYY/MM/DD/<symbol>/<周期>.parquet
+    例：by_date/2026/12/11/600519.SH/1d.parquet
+
+文件粒度：分钟/分时按交易日一天一个文件，日线按月、周月线按年一个文件。
 
 写入语义：
-- replace（默认）：读取受影响分区已有数据，与新数据按主键去重后重写该分区，
-  重复入库不会产生重复行，适合每日增量补数据。
+- replace（默认）：读取受影响文件已有数据，与新数据按主键去重后重写，重复入库不会产生重复行。
 - append：只追加新文件，不检查重复，适合一次性高速导入。
-
-所有 Parquet 文件按 dataset 的 partition_unit 落在：
-    <data_dir>/lake/<dataset>/year=YYYY[/month=MM[/day=DD]]/part-*.parquet
 """
 
 from __future__ import annotations
@@ -20,13 +28,21 @@ from typing import Iterable, Literal
 
 import duckdb
 import pyarrow as pa
-import pyarrow.dataset as ds
 import pyarrow.parquet as pq
 
 from app.db.catalog import log_ingest, refresh_views
-from app.db.datasets import DatasetSpec, partition_relpath
+from app.db.datasets import (
+    DATE_DIR,
+    DATASET_DIRS,
+    SYMBOL_DIR,
+    DatasetSpec,
+    bucket_name,
+)
 
 WriteMode = Literal["replace", "append"]
+
+# partition_stats 中"按股票"统计的固定分片键
+STAT_PARTITION = "by_symbol"
 
 
 @dataclass
@@ -52,21 +68,20 @@ def _to_table(data: pa.Table | Iterable[dict], spec: DatasetSpec) -> pa.Table:
     return table.select(spec.columns).cast(spec.schema)
 
 
-def _partition_paths(spec: DatasetSpec, table: pa.Table) -> list[str]:
-    values = table.column(spec.time_column).to_pylist()
-    paths: list[str] = []
-    for value in values:
-        if value is None:
-            raise ValueError(f"数据集 {spec.name} 的时间列 {spec.time_column} 存在空值")
-        paths.append(partition_relpath(spec, value))
-    return paths
+def _key_columns(spec: DatasetSpec) -> list[tuple[str, str]]:
+    return [(column, "ascending") for column in spec.key_columns]
 
 
-def _read_partition(directory: Path, spec: DatasetSpec) -> pa.Table | None:
-    if not directory.is_dir() or not any(directory.glob("*.parquet")):
+def _as_datetime(value: datetime | date) -> datetime:
+    if isinstance(value, datetime):
+        return value
+    return datetime(value.year, value.month, value.day)
+
+
+def _read_file(path: Path, spec: DatasetSpec) -> pa.Table | None:
+    if not path.is_file():
         return None
-    table = ds.dataset(directory, format="parquet").to_table()
-    return table.select(spec.columns).cast(spec.schema)
+    return pq.read_table(path).select(spec.columns).cast(spec.schema)
 
 
 def _dedupe(table: pa.Table, spec: DatasetSpec) -> pa.Table:
@@ -98,17 +113,84 @@ def _write_parquet(table: pa.Table, directory: Path, filename: str) -> Path:
     return final_path
 
 
-def _refresh_partition_stats(
+def _merge_write(path: Path, chunk: pa.Table, spec: DatasetSpec, mode: WriteMode) -> None:
+    """把一个分组的数据写入目标文件：replace 去重合并，append 另起文件。"""
+    if mode == "append":
+        stamp = datetime.now().strftime("%Y%m%d%H%M%S")
+        _write_parquet(
+            chunk.sort_by(_key_columns(spec)),
+            path.parent,
+            f"part-{stamp}-{uuid.uuid4().hex[:6]}.parquet",
+        )
+        return
+
+    existing = _read_file(path, spec)
+    if existing is not None and existing.num_rows:
+        existing = existing.append_column(
+            "_seq", pa.array([0] * existing.num_rows, type=pa.int64())
+        )
+        chunk = chunk.append_column("_seq", pa.array([1] * chunk.num_rows, type=pa.int64()))
+        merged = _dedupe(pa.concat_tables([existing, chunk]), spec)
+    else:
+        merged = chunk.sort_by(_key_columns(spec))
+    _write_parquet(merged, path.parent, path.name)
+
+
+# ---- 双份写入 ----
+
+
+def _write_symbol_tree(lake_root: Path, spec: DatasetSpec, table: pa.Table, mode: WriteMode) -> list[str]:
+    """按股票代码写一份：<root>/<symbol>/<周期>/<桶文件>。"""
+    root = lake_root / SYMBOL_DIR
+    period_dir = DATASET_DIRS[spec.name]
+    symbols = table.column("symbol").to_pylist()
+    times = [_as_datetime(value) for value in table.column(spec.time_column).to_pylist()]
+
+    groups: dict[tuple[str, str], list[int]] = {}
+    for i, (symbol, ts) in enumerate(zip(symbols, times)):
+        groups.setdefault((symbol, bucket_name(spec, ts)), []).append(i)
+
+    partitions: list[str] = []
+    for (symbol, filename), indices in groups.items():
+        chunk = table.take(pa.array(indices, type=pa.int64()))
+        _merge_write(root / symbol / period_dir / filename, chunk, spec, mode)
+        partitions.append(f"{symbol}/{period_dir}/{filename}")
+    return partitions
+
+
+def _write_date_tree(lake_root: Path, spec: DatasetSpec, table: pa.Table, mode: WriteMode) -> list[str]:
+    """按日期再写一份：<root>/YYYY/MM/DD/<symbol>/<周期>.parquet。"""
+    root = lake_root / DATE_DIR
+    symbols = table.column("symbol").to_pylist()
+    times = [_as_datetime(value) for value in table.column(spec.time_column).to_pylist()]
+    period_dir = DATASET_DIRS[spec.name]
+
+    groups: dict[tuple[int, int, int, str], list[int]] = {}
+    for i, (symbol, ts) in enumerate(zip(symbols, times)):
+        groups.setdefault((ts.year, ts.month, ts.day, symbol), []).append(i)
+
+    paths: list[str] = []
+    for (year, month, day, symbol), indices in groups.items():
+        chunk = table.take(pa.array(indices, type=pa.int64()))
+        directory = root / f"{year:04d}" / f"{month:02d}" / f"{day:02d}" / symbol
+        _merge_write(directory / f"{period_dir}.parquet", chunk, spec, mode)
+        paths.append(f"{year:04d}/{month:02d}/{day:02d}/{symbol}/{period_dir}.parquet")
+    return paths
+
+
+# ---- 覆盖统计 ----
+
+
+def _refresh_symbol_stats(
     conn: duckdb.DuckDBPyConnection,
     lake_root: Path,
     spec: DatasetSpec,
-    partitions: list[str],
+    symbols: list[str],
 ) -> None:
-    """只重算受影响分区的统计，再聚合到 data_coverage。
+    """按股票重算覆盖统计（每只证券一行），再聚合到 data_coverage。"""
+    if not symbols:
+        return
 
-    每日增量写入通常只涉及 1 个分区，避免扫描整个数据集。
-    """
-    affected_symbols: set[str] = set()
     time_column = spec.time_column
     if time_column == "trade_date":
         min_expr = f"min(CAST({time_column} AS TIMESTAMP))"
@@ -117,38 +199,27 @@ def _refresh_partition_stats(
         min_expr = f"min({time_column})"
         max_expr = f"max({time_column})"
 
-    for partition in sorted(set(partitions)):
-        old_symbols = [
-            row[0]
-            for row in conn.execute(
-                "SELECT symbol FROM partition_stats WHERE dataset = ? AND partition_key = ?",
-                [spec.name, partition],
-            ).fetchall()
-        ]
-        affected_symbols.update(old_symbols)
+    root = lake_root / SYMBOL_DIR
+    period_dir = DATASET_DIRS[spec.name]
+    for symbol in symbols:
+        glob = (root / symbol / period_dir / "*.parquet").as_posix().replace("'", "''")
+        row = conn.execute(
+            f"SELECT {min_expr}, {max_expr}, count(*), count(DISTINCT filename) "
+            f"FROM read_parquet('{glob}', filename = true)"
+        ).fetchone()
         conn.execute(
-            "DELETE FROM partition_stats WHERE dataset = ? AND partition_key = ?",
-            [spec.name, partition],
+            "DELETE FROM partition_stats WHERE dataset = ? AND symbol = ?",
+            [spec.name, symbol],
+        )
+        if not row or not row[2]:
+            continue
+        conn.execute(
+            "INSERT INTO partition_stats "
+            "(dataset, partition_key, symbol, start_ts, end_ts, row_count, file_count, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, current_timestamp)",
+            [spec.name, STAT_PARTITION, symbol, row[0], row[1], int(row[2]), int(row[3])],
         )
 
-        glob = (lake_root / spec.name / partition / "*.parquet").as_posix()
-        glob = glob.replace("'", "''")
-        rows = conn.execute(
-            f"SELECT symbol, {min_expr}, {max_expr}, count(*), count(DISTINCT filename) "
-            f"FROM read_parquet('{glob}', filename = true) GROUP BY symbol"
-        ).fetchall()
-        for symbol, start_ts, end_ts, row_count, file_count in rows:
-            affected_symbols.add(symbol)
-            conn.execute(
-                "INSERT INTO partition_stats "
-                "(dataset, partition_key, symbol, start_ts, end_ts, row_count, file_count, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, current_timestamp)",
-                [spec.name, partition, symbol, start_ts, end_ts, int(row_count), int(file_count)],
-            )
-
-    if not affected_symbols:
-        return
-    symbols = sorted(affected_symbols)
     placeholders = ", ".join("?" for _ in symbols)
     conn.execute(
         f"DELETE FROM data_coverage WHERE dataset = ? AND symbol IN ({placeholders})",
@@ -171,7 +242,7 @@ def write_dataset(
     data: pa.Table | Iterable[dict],
     mode: WriteMode = "replace",
 ) -> WriteResult:
-    """写入一个数据集，返回写入统计。"""
+    """写入一个数据集（按股票 + 按日期各存一份），返回写入统计。"""
     if mode not in ("replace", "append"):
         raise ValueError(f"不支持的写入模式：{mode!r}（可选 replace / append）")
 
@@ -179,43 +250,20 @@ def write_dataset(
     if table.num_rows == 0:
         return WriteResult(dataset=spec.name, rows=0)
 
-    partition_paths = _partition_paths(spec, table)
     symbols = sorted(set(table.column("symbol").to_pylist()))
     started_at = datetime.now()
     touched: list[str] = []
     had_files = _dataset_has_files(lake_root, spec)
 
     try:
-        for partition in sorted(set(partition_paths)):
-            mask = pa.array([p == partition for p in partition_paths])
-            chunk = table.filter(mask)
-            directory = lake_root / spec.name / partition
-            touched.append(partition)
-
-            if mode == "append":
-                stamp = datetime.now().strftime("%Y%m%d%H%M%S")
-                filename = f"part-{stamp}-{uuid.uuid4().hex[:6]}.parquet"
-                _write_parquet(chunk, directory, filename)
-                continue
-
-            existing = _read_partition(directory, spec)
-            if existing is not None:
-                existing = existing.append_column(
-                    "_seq", pa.array([0] * existing.num_rows, type=pa.int64())
-                )
-                chunk = chunk.append_column(
-                    "_seq", pa.array([1] * chunk.num_rows, type=pa.int64())
-                )
-                chunk = _dedupe(pa.concat_tables([existing, chunk]), spec)
-            else:
-                chunk = chunk.sort_by([(c, "ascending") for c in spec.key_columns])
-            _write_parquet(chunk, directory, "part-00000.parquet")
+        touched.extend(_write_symbol_tree(lake_root, spec, table, mode))
+        touched.extend(_write_date_tree(lake_root, spec, table, mode))
 
         conn = duckdb.connect(str(db_path))
         try:
             if not had_files:
                 refresh_views(conn, lake_root)
-            _refresh_partition_stats(conn, lake_root, spec, touched)
+            _refresh_symbol_stats(conn, lake_root, spec, symbols)
             log_ingest(
                 conn,
                 dataset=spec.name,
@@ -224,7 +272,7 @@ def write_dataset(
                 status="success",
                 row_count=table.num_rows,
                 started_at=started_at,
-                message=f"symbols={len(symbols)}, partitions={len(touched)}",
+                message=f"symbols={len(symbols)}, files={len(touched)}",
             )
         finally:
             conn.close()
@@ -257,8 +305,8 @@ def write_dataset(
 
 
 def _dataset_has_files(lake_root: Path, spec: DatasetSpec) -> bool:
-    directory = lake_root / spec.name
-    return directory.is_dir() and any(directory.rglob("*.parquet"))
+    root = lake_root / SYMBOL_DIR
+    return root.is_dir() and any(root.glob(f"*/{DATASET_DIRS[spec.name]}/*.parquet"))
 
 
 def read_dataset(

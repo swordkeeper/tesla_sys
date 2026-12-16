@@ -98,3 +98,4 @@
 | 2026-12-11 | 安装 | 新机器 `tesla` 环境安装 `backend/requirements.txt`：fastapi 0.167.0、uvicorn 0.56.0、pydantic 2.14.4、pydantic-settings 2.16.4、starlette 1.10.0、idna 3.22（其余同上表） | 运行后端服务 |
 | 2026-12-11 | 安装 | Python：duckdb 2.0.1、pyarrow 26.0.1 | 本地行情数据库（DuckDB + Parquet 数据湖） |
 | 2026-12-11 | 安装 | Python：numpy 2.4.6、pandas 3.1.2（及 python-dateutil 4.0.0、tzdata 2026.6） | 通达信 TQ 接口依赖（tqcenter 导入即需要） |
+| 2026-12-14 | 复核 | 重装 duckdb 2.0.1、pyarrow 26.0.1、numpy 2.4.6、pandas 3.1.2（版本与上表一致）；临时安装的 requests 2.34.2 及其传递依赖（certifi/urllib3/charset_normalizer）已卸载 | 本地数据库与 TQ 取数需要；TQ 为唯一数据源后不再需要 HTTP 客户端 |

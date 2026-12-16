@@ -168,6 +168,22 @@ TIMEFRAME_DATASETS: dict[str, str] = {
 
 TIMEFRAME_ORDER = ("1m", "5m", "30m", "1d", "1w", "1M")
 
+# 双份冗余存储的两个根目录名
+SYMBOL_DIR = "by_symbol"
+DATE_DIR = "by_date"
+
+# 数据集 → 目录名（双份冗余存储用，避免 1m / 1mo 在 Windows 上混淆）
+DATASET_DIRS: dict[str, str] = {
+    "ticks": "ticks",
+    "bars_1m": "1m",
+    "bars_5m": "5m",
+    "bars_30m": "30m",
+    "bars_1d": "1d",
+    "bars_1w": "1w",
+    "bars_1mo": "1mo",
+    "daily_extra": "daily",
+}
+
 
 def resolve_bar_spec(timeframe: str) -> DatasetSpec:
     """把周期字符串（1m/5m/30m/1d/1w/1M）解析为数据集定义。"""
@@ -178,10 +194,10 @@ def resolve_bar_spec(timeframe: str) -> DatasetSpec:
         raise ValueError(f"不支持的周期 {timeframe!r}，可选：{valid}") from exc
 
 
-def partition_relpath(spec: DatasetSpec, value: datetime | date) -> str:
-    """按数据集分区粒度生成相对路径，如 year=2026/month=12/day=11。"""
+def bucket_name(spec: DatasetSpec, value: datetime | date) -> str:
+    """单个数据文件的桶名：分钟/分时按日、日线按月、周月线按年。"""
     if spec.partition_unit == "year":
-        return f"year={value.year}"
+        return f"{value.year}.parquet"
     if spec.partition_unit == "month":
-        return f"year={value.year}/month={value.month:02d}"
-    return f"year={value.year}/month={value.month:02d}/day={value.day:02d}"
+        return f"{value.year}-{value.month:02d}.parquet"
+    return f"{value.year}-{value.month:02d}-{value.day:02d}.parquet"

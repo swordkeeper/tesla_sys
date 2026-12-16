@@ -41,6 +41,8 @@ def main(argv: list[str] | None = None) -> int:
     print(f"  数据目录 : {store.data_dir}")
     print(f"  目录库   : {store.catalog_path}")
     print(f"  数据湖   : {store.lake_root}")
+    print(f"  按股票存 : {store.symbol_root}")
+    print(f"  按日期存 : {store.date_root}")
     print("  数据集   :")
     for name, spec in DATASETS.items():
         print(

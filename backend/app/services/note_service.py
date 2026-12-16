@@ -1,6 +1,6 @@
 """问题清单与每日陈述的文件存储。
 
-目录结构（backend/data/fupan/）：
+目录结构（<data_dir>/fupan/，data_dir 由 TESLA_DATA_DIR 配置）：
 
     问题清单/问题清单-001.md     每册最多 100 条，满册自动开下一册
     每日陈述/YYYY/YYYY-MM.md     每月一个文件，按日期分节、按条追加
@@ -13,9 +13,10 @@ from datetime import date as Date
 from datetime import datetime
 from pathlib import Path
 
+from app.core.config import get_settings
 from app.schemas.note import Question, Statement
 
-DATA_DIR = Path(__file__).resolve().parents[2] / "data" / "fupan"
+DATA_DIR = get_settings().data_dir / "fupan"
 QUESTION_DIR = DATA_DIR / "问题清单"
 STATEMENT_DIR = DATA_DIR / "每日陈述"
 

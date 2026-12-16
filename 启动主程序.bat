@@ -28,6 +28,7 @@ if not defined PY (
 
 rem ---- 2. make node available (needed only to rebuild frontend) ----
 if exist "%ProgramFiles%\nodejs\node.exe" set "PATH=%ProgramFiles%\nodejs;%PATH%"
+if exist "%USERPROFILE%\node-portable\node-v20.18.1-win-x64\node.exe" set "PATH=%USERPROFILE%\node-portable\node-v20.18.1-win-x64;%PATH%"
 if exist "%USERPROFILE%\.trae-cn\sdks\versions\node\current\node.exe" set "PATH=%USERPROFILE%\.trae-cn\sdks\versions\node\current;%PATH%"
 
 rem ---- 3. rebuild frontend so the page is always current ----

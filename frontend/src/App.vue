@@ -2,12 +2,35 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import StockBoard from './views/StockBoard.vue'
 import FupanBoard from './views/FupanBoard.vue'
+import DataBoard from './views/DataBoard.vue'
+import TdxBoard from './views/TdxBoard.vue'
 
-type ViewKey = 'market' | 'notes'
+type ViewKey = 'market' | 'notes' | 'data' | 'tdx'
+type TdxKind = 'ball' | 'dragon' | 'flow'
 
-const view = ref<ViewKey>('market')
-const pageTitle = computed(() => (view.value === 'market' ? '行情总览' : '复盘记录'))
-const crumb = computed(() => `股票辅助系统 / ${view.value === 'market' ? '工作台' : '复盘记录'}`)
+const embedRoutes: Record<string, TdxKind> = {
+  '/tdx/ball': 'ball',
+  '/tdx/dragon': 'dragon',
+  '/tdx/flow': 'flow',
+}
+const currentPath = window.location.pathname.replace(/\/+$/, '') || '/'
+const embedMode = currentPath in embedRoutes
+const view = ref<ViewKey>(embedMode ? 'tdx' : 'market')
+const tdxKind = ref<TdxKind>(embedRoutes[currentPath] ?? 'ball')
+const titles: Record<ViewKey, string> = {
+  market: '行情总览',
+  notes: '复盘记录',
+  data: '数据维护',
+  tdx: '通达信关联',
+}
+const crumbs: Record<ViewKey, string> = {
+  market: '股票辅助系统 / 工作台',
+  notes: '股票辅助系统 / 复盘记录',
+  data: '股票辅助系统 / 数据维护',
+  tdx: '股票辅助系统 / 通达信关联',
+}
+const pageTitle = computed(() => titles[view.value])
+const crumb = computed(() => crumbs[view.value])
 
 const now = ref(new Date())
 let timer: number | undefined
@@ -77,7 +100,12 @@ function onPointerUp(e: PointerEvent) {
 </script>
 
 <template>
-  <div class="shell">
+  <main v-if="embedMode" class="embed-page">
+    <TdxBoard :kind="tdxKind" />
+  </main>
+
+  <template v-else>
+    <div class="shell">
     <aside class="sidebar">
       <div class="brand">
         <div class="brand-mark">T</div>
@@ -120,13 +148,21 @@ function onPointerUp(e: PointerEvent) {
           <span>数据分析</span>
         </div>
 
-        <div class="nav-item disabled" title="规划中">
+        <div class="nav-item" :class="{ active: view === 'data' }" @click="view = 'data'">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
             <ellipse cx="12" cy="6" rx="7.5" ry="3" />
             <path d="M4.5 6v6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3V6" />
             <path d="M4.5 12v6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-6" />
           </svg>
-          <span>数据存档</span>
+          <span>数据维护</span>
+        </div>
+
+        <div class="nav-item" :class="{ active: view === 'tdx' }" @click="view = 'tdx'">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="6" cy="6" r="2.5" /><circle cx="18" cy="6" r="2.5" /><circle cx="12" cy="18" r="2.5" />
+            <path d="M8.4 6h7.2M7.4 8l3.2 7.6M16.6 8l-3.2 7.6" />
+          </svg>
+          <span>通达信关联</span>
         </div>
       </nav>
 
@@ -163,7 +199,9 @@ function onPointerUp(e: PointerEvent) {
 
       <main class="content">
         <StockBoard v-if="view === 'market'" />
-        <FupanBoard v-else />
+        <FupanBoard v-else-if="view === 'notes'" />
+        <DataBoard v-else-if="view === 'data'" />
+        <TdxBoard v-else :kind="tdxKind" show-tabs @select-kind="tdxKind = $event" />
       </main>
     </div>
   </div>
@@ -193,9 +231,16 @@ function onPointerUp(e: PointerEvent) {
       </div>
     </div>
   </footer>
+  </template>
 </template>
 
 <style scoped>
+.embed-page {
+  min-height: 100vh;
+  padding: 24px 28px;
+  background: linear-gradient(160deg, #dfeaf4 0%, #d5e2ee 56%, #cbdae8 100%);
+}
+
 .shell {
   display: flex;
   min-height: 100vh;
@@ -426,6 +471,7 @@ function onPointerUp(e: PointerEvent) {
   background: linear-gradient(160deg, #dfeaf4 0%, #d5e2ee 56%, #cbdae8 100%);
   box-shadow: 0 30px 60px -40px rgba(6, 40, 62, 0.7);
 }
+
 
 /* ---------- 固定页脚：可拖动的交易时段时间轴 ---------- */
 .footer {

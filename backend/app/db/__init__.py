@@ -39,15 +39,18 @@ class MarketStore:
         root = Path(data_dir) if data_dir is not None else get_settings().data_dir
         self.data_dir: Path = root.resolve()
         self.catalog_path: Path = self.data_dir / "catalog.duckdb"
-        self.lake_root: Path = self.data_dir / "lake"
+        self.lake_root: Path = self.data_dir / "market"
+        # 双份冗余：按股票代码 / 按日期
+        self.symbol_root: Path = self.lake_root / "by_symbol"
+        self.date_root: Path = self.lake_root / "by_date"
         self._ready = False
 
     # ---- 初始化与状态 ----
 
     def initialize(self) -> dict[str, object]:
         """创建目录、目录库、元数据表与数据集视图；可重复调用。"""
-        for spec in DATASETS.values():
-            (self.lake_root / spec.name).mkdir(parents=True, exist_ok=True)
+        self.symbol_root.mkdir(parents=True, exist_ok=True)
+        self.date_root.mkdir(parents=True, exist_ok=True)
         con = catalog.connect(self.catalog_path)
         try:
             catalog.init_catalog(con, self.lake_root)
@@ -59,6 +62,8 @@ class MarketStore:
             "data_dir": str(self.data_dir),
             "catalog": str(self.catalog_path),
             "lake": str(self.lake_root),
+            "by_symbol": str(self.symbol_root),
+            "by_date": str(self.date_root),
             "datasets": {
                 name: {
                     "description": spec.description,
@@ -312,5 +317,5 @@ class MarketStore:
             raise ValueError(f"未知数据集 {name!r}") from exc
 
     def calendar_store(self) -> CalendarStore:
-        """返回与当前数据目录配套的交易日历库。"""
-        return CalendarStore(self.data_dir / "calendar.duckdb")
+        """返回与当前数据目录配套的交易日历库（data/calendar/）。"""
+        return CalendarStore(self.data_dir / "calendar")
