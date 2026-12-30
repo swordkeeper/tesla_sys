@@ -34,6 +34,10 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+        expose_headers=[
+            "X-Sector-Updated", "X-Sector-Stale", "X-Sector-Unsaved",
+            "X-Sector-Pinned-Count", "X-Sector-Locked", "ETag",
+        ],
     )
 
     app.include_router(api_router, prefix=settings.api_prefix)

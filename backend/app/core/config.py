@@ -11,7 +11,7 @@ _PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=_PROJECT_ROOT / "backend" / ".env",
         env_file_encoding="utf-8",
         env_prefix="TESLA_",
         extra="ignore",
@@ -26,6 +26,9 @@ class Settings(BaseSettings):
 
     # 行情数据提供方：mock（占位）| akshare | tushare（后续接入）
     data_provider: str = "mock"
+
+    # 通达信客户端安装目录，独立于行情总览的数据源。
+    tdx_dir: Path | None = None
 
     # 本地数据库根目录（DuckDB 元数据 + Parquet 数据湖），默认项目根目录下 data/
     data_dir: Path = _PROJECT_ROOT / "data"

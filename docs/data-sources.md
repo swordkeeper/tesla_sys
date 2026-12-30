@@ -3,7 +3,7 @@
 > 记录本项目**调用的数据源、下载的外部资源、参考链接**（含未接入的候选）。
 > 规则：每发现/新增一个数据源或外部资源，必须登记：名称、链接、许可、获取方式、用途、状态、接入位置。
 > **密钥/Token 一律不写在本文件**，只记录其在环境变量中的名称（如 `TESLA_TUSHARE_TOKEN`）。
-> 最后更新：2026-12-11
+> 最后更新：2026-12-30
 
 ---
 
@@ -12,8 +12,15 @@
 | 名称 | 类型 | 链接 | 许可 | 获取方式 | 用途 | 状态 | 接入位置 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | mock（内置） | 占位数据 | 无 | 项目自有 | 本地生成，固定种子 | 前后端联调，不依赖网络 | **已启用** | [backend/app/providers/mock.py](../backend/app/providers/mock.py) |
+| 通达信 TQ 自定义板块 | 本机接口 | [配置示例](../backend/.env.example) | 用户已有商业客户端，遵循其许可 | 从 `TESLA_TDX_DIR` 下加载 `PYPlugins/sys/tqcenter.py` 和 `PYPlugins/TPythClient.dll`，客户端需启动并登录 | 只读用户板块目录、顺序和成分 | **已启用，仅实时板块** | [tdx_sectors.py](../backend/app/providers/tdx_sectors.py) |
+| 通达信本地板块和名称缓存 | 本机文件 | [配置示例](../backend/.env.example) | 同上 | 只读安装目录下 `T0002/blocknew/blocknew.cfg`、目录中指定的 `.blk` 及 `T0002/hq_cache/tdxmgag.cfg` | 检查空目录，补齐 TQ 跳过的跨市场代码和部分美股名称 | **已启用，仅实时板块** | [tdx_sectors.py](../backend/app/providers/tdx_sectors.py) |
+| 通达信 TQ 快照、日线与交易日历 | 本机接口 | [配置示例](../backend/.env.example) | 用户已有商业客户端，遵循其许可与行情权限 | 只读 `get_market_snapshot`、`get_market_data` 和 `get_trading_calendar` | 计算当前板块成分的百分比涨跌幅 | **已启用，仅实时板块** | [tdx_quotes.py](../backend/app/providers/tdx_quotes.py) |
+| 通达信涨速与本机涨速周期 | 本机接口、设置文件 | [配置示例](../backend/.env.example) | 用户已有商业客户端，遵循其许可与行情权限 | 仅核对安装目录下 `T0002/user.ini` 中的 `ZFPeriod`，取 `get_market_snapshot` 的 `Zangsu` | 周期为 3 分钟时展示客户端原始涨速百分数 | **已启用，仅实时板块** | [周期核对](../backend/app/providers/tdx_sectors.py)、[涨速读取](../backend/app/providers/tdx_quotes.py) |
+| 通达信 TQ 日内分钟价格 | 本机接口 | [配置示例](../backend/.env.example) | 用户已有商业客户端，遵循其许可与行情权限 | 只读 `get_market_data(period="1m", count=240, fill_data=False)` 的 Open、Close | 沪深北标的分时简图 | **已启用，仅单板展开** | [取数](../backend/app/providers/tdx_quotes.py)、[绘制](../frontend/src/views/StockSparkline.vue) |
+| 通达信 TQ 批量报价和涨跌停价 | 本机接口 | [配置示例](../backend/.env.example) | 用户已有商业客户端，遵循其许可与行情权限 | 只读 `get_pricevol` 和 `get_more_info` 的 `HqDate`、`ZTPrice`、`DTPrice` | 境内批量获取现价与昨收，核对交易日和涨跌停价 | **已启用，仅实时板块** | [tdx_quotes.py](../backend/app/providers/tdx_quotes.py) |
+| 板块内容和显示顺序 | 项目本机文件 | [快照与排序文件的保存位置](realtime-sectors.md#排序置顶与锁定) | 限本机使用 | 成功读取后保存内容，另存顺序、置顶和锁定状态 | 离线查看和持久化排序，不写回通达信 | **已启用** | [sector_service.py](../backend/app/services/sector_service.py) |
 
-数据源切换方式：修改 `TESLA_DATA_PROVIDER`（默认 `mock`）。
+行情总览使用 `TESLA_DATA_PROVIDER`（默认 `mock`）。实时板块独立配置，仅读取 `get_user_sector()` 返回的自定义板块，再用 `get_stock_list_in_sector(code, block_type=1, list_type=1)` 读取成员。系统板块和独立自选股列表不参与同步。代码可悬停查看。查询涨速时一并读取快照中的 Now 和 LastClose。其他境内标的优先取批量报价，缺项再查单只快照，收盘后使用日期核验过的日线 Close。港美市场使用本机快照，按当地工作日和常规时段安排更新，未接入独立的境外节假日日历。
 
 ---
 
@@ -24,7 +31,7 @@
 | AKShare | https://akshare.akfamily.xyz/ ｜ https://github.com/akfamily/akshare | 开源免费（MIT） | 否 | A 股/基金/期货/宏观，接口多，社区活跃 | 评估中 |
 | Tushare | https://tushare.pro | 免费 + 积分制 | 是（`TESLA_TUSHARE_TOKEN`） | 数据规范、字段统一，部分接口需积分 | 评估中 |
 | BaoStock | http://baostock.com | 免费 | 否 | 历史行情稳定，实时性弱 | 备选 |
-| 通达信 TQ（TQ 数据接口） | 本机安装 `C:\new_tdx64`（通达信金融终端64 7.73） | 商业客户端（用户本机已有） | 否（依赖本机客户端登录） | 本机 Python 加载 `PYPlugins\TPythClient.dll`，`tq.initialize(__file__)`；可读 A 股/港股/美股/期货 K 线、快照、财务等 | **连通性已验证（2026-12-11），未接入** |
+| 通达信 TQ 财务接口 | 本机安装 `C:\new_tdx64`（通达信金融终端64 7.73） | 商业客户端（用户本机已有） | 否（依赖本机客户端登录） | 可读财务等 | 财务未接入，板块及行情读取见上表 |
 
 > 接入时需新增 `backend/app/providers/<name>.py` 实现 `MarketDataProvider` 接口，并在本表把状态改为「已启用」。
 
@@ -79,3 +86,8 @@
 | 2026-12-10 | 登记 | AKShare、Tushare、BaoStock 候选（评估中，未接入） |
 | 2026-12-11 | 验证 | 通达信 TQ：本机客户端 7.73 连通性通过（初始化 + 交易日历 + 600519.SH 日线读取）；尚未接入项目 |
 | 2026-12-11 | 实测 | TQ 能力摸底：日/周/月/分钟 K 线可取；无逐笔 tick；大单数据当前不可用；日线最早 1991-04-03，1m 约 4 个月 |
+| 2026-12-30 | 接入 | 实时板块通过 TQ 和本机板块文件只读同步用户自定义板块，未接入实时报价，未写入客户端或数据库。 |
+| 2026-12-30 | 更新 | 实时板块接入 TQ 快照、日线和交易日历，改为事件触发刷新目录。本机保存最后一份板块内容及独立顺序，缺失报价不填模拟值。 |
+| 2026-12-30 | 更新 | 实时板块启用 TQ 批量报价与同日涨跌停价。另评估同一客户端的 `get_zdt_data`，盘后实测状态全零，未采用。排序文件增加置顶与锁定状态。 |
+| 2026-12-30 | 更新 | 读取 TQ 快照的 `Zangsu`，只读核对本机 `ZFPeriod=3`，与用户截图的 16 行涨速吻合。曾评估用 TQ 的 1 分钟线计算，未采用。 |
+| 2026-12-30 | 更新 | 单板展开启用通达信 1 分钟线绘制简图。检查本机 TQ 方法、快照与扩展字段，未发现成品简图。样本中的美股和香港指数未返回分钟线。涨速仍直接读取 `Zangsu`。 |

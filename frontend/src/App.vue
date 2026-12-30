@@ -1,548 +1,370 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { api, type StockSummary } from './api/client'
+import Icon from './Icon.vue'
 import StockBoard from './views/StockBoard.vue'
+import SectorBoard from './views/SectorBoard.vue'
+import { tradingTime } from './views/market'
 
+const stocks = ref<StockSummary[]>([])
+const loading = ref(false)
+const failed = ref(false)
+const updated = ref('')
+const pages = { overview: '行情总览', watchlist: '自选股', sectors: '实时板块' }
+type Page = keyof typeof pages
+function currentPage(): Page {
+  if (location.hash === '#sectors') return 'sectors'
+  return location.hash === '#watchlist' ? 'watchlist' : 'overview'
+}
+const page = ref<Page>(currentPage())
+const inSectors = computed(() => page.value === 'sectors')
+const sectorBoard = ref<InstanceType<typeof SectorBoard>>()
+const disconnected = computed(() => inSectors.value ? !!sectorBoard.value?.error : failed.value)
+const connected = computed(() => inSectors.value ? sectorBoard.value?.updated : updated.value)
+const sectorStatus = computed(() => {
+  if (sectorBoard.value?.refreshing) return '正在刷新…'
+  if (disconnected.value) return connected.value ? '上次数据' : '读取失败'
+  if (sectorBoard.value?.unsaved) return '未保存'
+  return connected.value ? '已保存' : '正在读取…'
+})
+const narrow = window.matchMedia('(max-width: 1000px)')
+const collapsed = ref(narrow.matches)
+const dark = ref(document.documentElement.dataset.theme === 'dark')
 const now = ref(new Date())
-let timer: number | undefined
+const dateText = computed(() => {
+  const date = now.value.toLocaleDateString('sv-SE')
+  return date + '　' + now.value.toLocaleDateString('zh-CN', { weekday: 'long' })
+})
+const time = (value: Date) => value.toLocaleTimeString('zh-CN', { hour12: false })
+let clock: number
+
+async function refresh() {
+  if (inSectors.value || loading.value) return
+  loading.value = true
+  try {
+    stocks.value = await api.listStocks()
+    updated.value = time(new Date())
+    failed.value = false
+  } catch {
+    failed.value = true
+  } finally {
+    loading.value = false
+  }
+}
+
+function switchPage(next: Page) {
+  location.hash = next
+  if (narrow.matches) collapsed.value = true
+}
+
+function navigate() {
+  page.value = currentPage()
+  if (inSectors.value) pause()
+  else if (!updated.value) refresh()
+  window.scrollTo(0, 0)
+}
+
+function resize() {
+  collapsed.value = narrow.matches
+}
+
+function changeTheme() {
+  dark.value = !dark.value
+  document.documentElement.dataset.theme = dark.value ? 'dark' : 'light'
+}
+
+// 午休前后共享一个刻度。未操作时间轴时显示完整的模拟走势。
+const ticks = ['09:30 开盘', '10:00', '10:30', '11:00', '11:30 – 13:00 午休', '13:30', '14:00', '14:30', '15:00 收盘']
+const minute = ref<number | null>(null)
+const playing = ref(false)
+let playback: number
+
+function pause() {
+  window.clearInterval(playback)
+  playing.value = false
+}
+
+function togglePlay() {
+  if (playing.value) return pause()
+  if (minute.value === null || minute.value === 240) minute.value = 0
+  playing.value = true
+  playback = window.setInterval(() => {
+    minute.value = (minute.value ?? 0) + 1
+    if (minute.value >= 240) pause()
+  }, 150)
+}
+
+function seek(event: Event) {
+  pause()
+  minute.value = (event.target as HTMLInputElement).valueAsNumber
+}
+
+function resetPlayback() {
+  pause()
+  minute.value = null
+}
 
 onMounted(() => {
-  timer = window.setInterval(() => {
-    now.value = new Date()
-  }, 1000)
+  if (!inSectors.value) refresh()
+  window.addEventListener('hashchange', navigate)
+  clock = window.setInterval(() => { now.value = new Date() }, 1000)
+  narrow.addEventListener('change', resize)
 })
-
 onUnmounted(() => {
-  if (timer !== undefined) window.clearInterval(timer)
+  pause()
+  window.removeEventListener('hashchange', navigate)
+  window.clearInterval(clock)
+  narrow.removeEventListener('change', resize)
 })
-
-const clock = computed(() =>
-  now.value.toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })
-)
-
-const pad2 = (n: number) => String(n).padStart(2, '0')
-
-const dateText = computed(() => {
-  const d = now.value
-  const weekday = ['日', '一', '二', '三', '四', '五', '六'][d.getDay()]
-  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} 星期${weekday}`
-})
-
-// 交易时段节点：09:30 开盘 → 15:00 收盘，每半小时一个标记（午休 11:30–13:00 合并为一个节点）
-const ticks = [
-  { pos: 0, label: '09:30 开盘' },
-  { pos: 12.5, label: '10:00' },
-  { pos: 25, label: '10:30' },
-  { pos: 37.5, label: '11:00' },
-  { pos: 50, label: '11:30–13:00 午休' },
-  { pos: 62.5, label: '13:30' },
-  { pos: 75, label: '14:00' },
-  { pos: 87.5, label: '14:30' },
-  { pos: 100, label: '15:00 收盘' },
-]
-
-const trackEl = ref<HTMLElement | null>(null)
-const pos = ref(0)
-const dragging = ref(false)
-
-function moveTo(clientX: number) {
-  const el = trackEl.value
-  if (!el) return
-  const rect = el.getBoundingClientRect()
-  const ratio = (clientX - rect.left) / rect.width
-  pos.value = Math.min(100, Math.max(0, ratio * 100))
-}
-
-function onPointerDown(e: PointerEvent) {
-  dragging.value = true
-  ;(e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId)
-  moveTo(e.clientX)
-}
-
-function onPointerMove(e: PointerEvent) {
-  if (!dragging.value) return
-  moveTo(e.clientX)
-}
-
-function onPointerUp(e: PointerEvent) {
-  dragging.value = false
-  ;(e.currentTarget as HTMLElement).releasePointerCapture?.(e.pointerId)
-}
 </script>
 
 <template>
-  <div class="shell">
-    <aside class="sidebar">
+  <div class="shell" :class="{ collapsed, sectors: inSectors }" @keydown.esc="narrow.matches && (collapsed = true)">
+    <button v-if="!collapsed" class="scrim" aria-label="收起菜单" @click="collapsed = true"></button>
+    <aside id="sidebar">
       <div class="brand">
-        <div class="brand-mark">T</div>
-        <div class="brand-text">
-          <div class="brand-name">TESLA SYS</div>
-          <div class="brand-sub">股票辅助系统</div>
-        </div>
+        <svg viewBox="0 0 40 38" width="28" height="27" aria-hidden="true">
+          <path fill="#83bdff" d="M1 10 6 2h33l-5 8z" />
+          <path fill="#497cff" d="M14 13h10L11 36H1z" />
+          <path fill="#618fff" d="M27 13h6L20 36h-6z" />
+        </svg>
+        <strong class="nav-text">TESLA SYS</strong>
       </div>
-
-      <nav class="nav">
-        <div class="nav-label">工作台</div>
-
-        <div class="nav-item active">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
-            <path d="M4 19V9M10 19V5M16 19v-6M22 19V8" />
-          </svg>
-          <span>行情总览</span>
-        </div>
-
-        <div class="nav-item disabled" title="规划中">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
-            <path d="m12 3.8 2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9L3.5 10l5.9-.8z" />
-          </svg>
-          <span>自选股</span>
-        </div>
-
-        <div class="nav-item disabled" title="规划中">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M3 12h4l2.5-7 4 14 2.5-7h5" />
-          </svg>
-          <span>数据分析</span>
-        </div>
-
-        <div class="nav-item disabled" title="规划中">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-            <ellipse cx="12" cy="6" rx="7.5" ry="3" />
-            <path d="M4.5 6v6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3V6" />
-            <path d="M4.5 12v6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-6" />
-          </svg>
-          <span>数据存档</span>
-        </div>
+      <nav aria-label="工作台">
+        <button :aria-current="page === 'overview' ? 'page' : undefined" title="行情总览" @click="switchPage('overview')">
+          <Icon name="overview" /><span class="nav-text">行情总览</span>
+        </button>
+        <button :aria-current="page === 'watchlist' ? 'page' : undefined" title="自选股" @click="switchPage('watchlist')">
+          <Icon name="star" /><span class="nav-text">自选股</span>
+        </button>
+        <button :aria-current="inSectors ? 'page' : undefined" title="实时板块" @click="switchPage('sectors')">
+          <Icon name="layers" /><span class="nav-text">实时板块</span>
+        </button>
+        <button disabled title="数据分析（规划中）">
+          <Icon name="analysis" /><span class="nav-text">数据分析</span>
+        </button>
       </nav>
-
-      <div class="side-foot">
-        <div class="foot-row">
-          <span class="foot-label">数据源</span>
-          <span class="foot-val">MOCK</span>
-        </div>
-        <div class="foot-row">
-          <span class="foot-label">版本</span>
-          <span class="foot-val">v0.1.0</span>
-        </div>
+      <div class="status" :class="{ failed: disconnected }">
+        <i></i><span class="nav-text">{{ disconnected ? '连接异常' : connected ? '系统在线' : '正在连接' }}</span>
+        <small class="nav-text">v0.1.0</small>
       </div>
     </aside>
 
-    <div class="workspace">
-      <header class="topbar">
-        <div class="head-left">
-          <div class="page-title">行情总览</div>
-          <div class="crumb">股票辅助系统 / 工作台</div>
-        </div>
-
-        <div class="head-right">
-          <div class="live">
-            <i class="pulse"></i>
-            <span>系统在线</span>
-          </div>
-          <div class="clock">
-            <span class="clock-date">{{ dateText }}</span>
-            <span class="clock-time">{{ clock }}</span>
-          </div>
-        </div>
-      </header>
-
-      <main class="content">
-        <StockBoard />
-      </main>
-    </div>
-  </div>
-
-  <footer class="footer">
-    <div class="session">
-      <div
-        ref="trackEl"
-        class="session-track"
-        @pointerdown="onPointerDown"
-        @pointermove="onPointerMove"
-        @pointerup="onPointerUp"
-        @pointercancel="onPointerUp"
-      >
-        <i class="session-fill" :style="{ width: pos + '%' }"></i>
-        <i class="session-knob" :style="{ left: pos + '%' }"></i>
-      </div>
-
-      <div class="session-ticks">
-        <span v-for="(t, i) in ticks" :key="t.label" class="tick" :style="{ left: t.pos + '%' }">
-          <i class="tick-line"></i>
-          <em
-            class="tick-label"
-            :style="i === 0 ? { transform: 'none' } : i === ticks.length - 1 ? { transform: 'translateX(-100%)' } : {}"
-          >{{ t.label }}</em>
+    <header>
+      <div class="bar">
+        <button class="icon-button menu" :aria-label="collapsed ? '展开侧栏' : '收起侧栏'"
+          :aria-expanded="!collapsed" aria-controls="sidebar" @click="collapsed = !collapsed">
+          <Icon name="panel" :size="20" />
+        </button>
+        <h1>{{ pages[page] }}</h1>
+        <span class="badge">{{ inSectors ? '通达信' : '模拟行情' }}</span>
+        <span v-if="inSectors" class="sync-state" :class="{ offline: disconnected || sectorBoard?.unsaved }">
+          <i></i>{{ sectorStatus }}
+          <span v-if="connected">上次读取 {{ connected }}</span>
         </span>
+        <div class="clock">
+          <Icon name="calendar" :size="17" /><span>{{ dateText }}</span>
+          <time>{{ time(now) }}</time>
+        </div>
+        <button v-if="!inSectors" class="icon-button" :disabled="loading"
+          :title="updated ? '刷新个股行情 · 上次更新 ' + updated : '刷新个股行情'" @click="refresh">
+          <Icon name="refresh" :class="{ spinning: loading }" />
+        </button>
+        <button class="icon-button" :title="dark ? '切换浅色外观' : '切换深色外观'" @click="changeTheme">
+          <Icon :name="dark ? 'sun' : 'moon'" />
+        </button>
       </div>
-    </div>
-  </footer>
+    </header>
+
+    <main>
+      <div v-if="!inSectors && failed" role="alert">
+        {{ updated ? '刷新失败，个股行情仍显示 ' + updated + ' 的数据' : '无法加载个股行情，请检查本地服务' }}
+        <button :disabled="loading" @click="refresh">重试</button>
+      </div>
+      <SectorBoard v-if="inSectors" ref="sectorBoard" />
+      <StockBoard v-else :stocks="stocks" :watch-only="page === 'watchlist'" :minute="minute" :loading="loading"
+        @show-all="switchPage('overview')" />
+    </main>
+
+    <footer v-if="!inSectors">
+      <div class="bar">
+        <button class="play" :aria-label="playing ? '暂停' : '播放模拟分时'" :title="playing ? '暂停' : '播放模拟分时'" @click="togglePlay">
+          <Icon :name="playing ? 'pause' : 'play'" filled :size="16" />
+        </button>
+        <div class="position">
+          <output for="session">{{ tradingTime(minute ?? 0) }}</output>
+          <button v-if="minute !== null" title="重置分时进度" @click="resetPlayback">
+            <Icon name="close" :size="14" />
+          </button>
+        </div>
+        <div class="timeline">
+          <input id="session" type="range" min="0" max="240" :value="minute ?? 0" aria-label="模拟分时进度"
+            :aria-valuetext="tradingTime(minute ?? 0)" :style="{ '--fill': (minute ?? 0) / 2.4 + '%' }" @input="seek" />
+          <div class="ticks">
+            <span v-for="(tick, i) in ticks" :key="tick" :style="{ left: i * 12.5 + '%' }">{{ tick }}</span>
+          </div>
+        </div>
+      </div>
+    </footer>
+  </div>
 </template>
 
 <style scoped>
 .shell {
-  display: flex;
-  min-height: 100vh;
+  --rail: 76px;
+  --bar: 44px;
+  --foot: 44px;
+  padding: 0 0 calc(var(--foot) + var(--gap)) var(--rail);
 }
-
-/* ---------- 侧边栏 ---------- */
-.sidebar {
-  position: sticky;
-  top: 0;
-  align-self: flex-start;
-  display: flex;
-  flex-direction: column;
-  gap: 30px;
-  width: 244px;
-  flex: 0 0 244px;
-  height: 100vh;
-  padding: 26px 18px 22px;
-  border-right: 1px solid rgba(255, 255, 255, 0.14);
-  background: linear-gradient(180deg, rgba(18, 68, 104, 0.62), rgba(16, 58, 90, 0.55));
-  backdrop-filter: blur(18px);
-}
-
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 2px 6px;
-}
-
-.brand-mark {
-  display: grid;
-  place-items: center;
-  width: 42px;
-  height: 42px;
-  border-radius: 13px;
-  background: linear-gradient(140deg, #46ca8b, #2fae74);
-  color: #f5fdfb;
-  font-size: 19px;
-  font-weight: 800;
-  box-shadow: 0 12px 24px -14px rgba(6, 46, 30, 0.6);
-}
-
-.brand-name {
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  color: #f2f9ff;
-}
-
-.brand-sub {
-  margin-top: 3px;
-  font-size: 12px;
-  color: rgba(226, 240, 250, 0.7);
-}
-
-.nav {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.nav-label {
-  padding: 0 12px 8px;
-  font-size: 11px;
-  letter-spacing: 0.2em;
-  color: rgba(226, 240, 250, 0.58);
-}
-
-.nav-item {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  padding: 11px 12px;
-  border: 1px solid transparent;
-  border-radius: 12px;
-  color: rgba(232, 244, 252, 0.82);
-  font-size: 14px;
-  cursor: pointer;
-  transition: color 0.2s, background 0.2s, border-color 0.2s;
-}
-
-.nav-item svg {
-  width: 17px;
-  height: 17px;
-  opacity: 0.85;
-}
-
-.nav-item:hover {
-  background: rgba(255, 255, 255, 0.13);
-  color: #ffffff;
-}
-
-.nav-item.active {
-  border-color: rgba(70, 202, 139, 0.6);
-  background: linear-gradient(90deg, rgba(70, 202, 139, 0.34), rgba(255, 255, 255, 0.12));
-  color: #ecfff6;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
-}
-
-.nav-item.disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.nav-item.disabled:hover {
-  background: transparent;
-  color: rgba(232, 244, 252, 0.82);
-}
-
-.side-foot {
-  margin-top: auto;
-  padding: 14px 16px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 14px;
-  background: linear-gradient(150deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.08));
-  box-shadow: none;
-}
-
-.foot-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 12px;
-}
-
-.foot-row + .foot-row {
-  margin-top: 9px;
-}
-
-.foot-label {
-  color: rgba(226, 240, 250, 0.65);
-}
-
-.foot-val {
-  font-family: ui-monospace, 'Cascadia Mono', monospace;
-  font-size: 11.5px;
-  letter-spacing: 0.06em;
-  color: #b5f0d2;
-}
-
-/* ---------- 主区域 ---------- */
-.workspace {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-width: 0;
-  padding-bottom: 64px;
-}
-
-.topbar {
-  position: sticky;
-  top: 0;
-  z-index: 5;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  height: 70px;
-  padding: 0 30px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(20, 72, 110, 0.55);
-  backdrop-filter: blur(16px);
-}
-
-.page-title {
-  font-size: 15px;
-  font-weight: 600;
-  color: #f2f9ff;
-}
-
-.crumb {
-  margin-top: 3px;
-  font-size: 12px;
-  color: rgba(226, 240, 250, 0.7);
-}
-
-.head-right {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-}
-
-.live {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 30px;
-  padding: 0 12px;
-  border: 1px solid rgba(255, 255, 255, 0.28);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.15);
-  font-size: 12px;
-  color: #eafff5;
-}
-
-.pulse {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--down);
-  animation: pulse 2.1s infinite;
-}
-
-.clock {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  line-height: 1.25;
-}
-
-.clock-date {
-  font-size: 11.5px;
-  color: rgba(226, 240, 250, 0.7);
-}
-
-.clock-time {
-  font-family: ui-monospace, 'Cascadia Mono', monospace;
-  font-size: 15px;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.06em;
-  color: #f0f7fd;
-}
-
-.content {
-  flex: 1;
-  margin: 22px 24px 26px;
-  padding: 26px 28px;
-  border-radius: 24px;
-  background: linear-gradient(160deg, #dfeaf4 0%, #d5e2ee 56%, #cbdae8 100%);
-  box-shadow: 0 30px 60px -40px rgba(6, 40, 62, 0.7);
-}
-
-/* ---------- 固定页脚：可拖动的交易时段时间轴 ---------- */
-.footer {
+.scrim { display: none; }
+.shell.sectors { padding-bottom: var(--gap); }
+aside {
   position: fixed;
-  right: 0;
-  bottom: 0;
-  left: 244px;
-  z-index: 6;
-  display: flex;
-  align-items: center;
-  height: 64px;
-  padding: 0 26px;
-  border-top: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(20, 72, 110, 0.55);
-  backdrop-filter: blur(16px);
-}
-
-.session {
+  z-index: 10;
+  inset: 0 auto 0 0;
+  width: var(--rail);
   display: flex;
   flex-direction: column;
-  gap: 9px;
-  width: 100%;
+  overflow: auto;
+  background: #102039;
+  color: #fff;
+  padding: 0 6px;
 }
-
-.session-track {
-  position: relative;
-  height: 4px;
-  border-radius: 2px;
-  background: rgba(255, 255, 255, 0.18);
+.brand {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  margin: 12px 0 10px;
+}
+.brand strong { font: 700 10px/1.3 "Segoe UI", sans-serif; letter-spacing: .5px; color: #dfedff; }
+nav { display: grid; gap: 4px; }
+nav button {
+  flex-direction: column;
+  height: 54px;
+  gap: 4px;
+  color: #c0cfe7;
+  font-size: 12px;
+  border-radius: 6px;
+}
+nav button:hover:enabled { background-color: #ffffff13; color: white; }
+nav button[aria-current], nav button[aria-current]:hover:enabled {
+  background-color: #2362df;
+  color: white;
+  font-weight: 600;
+}
+nav button:disabled { color: #8094b1; cursor: not-allowed; }
+.status {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin-top: auto;
+  gap: 3px 5px;
+  align-items: center;
+  padding: 10px 0;
+  border-top: 1px solid #ffffff20;
+  color: #ccdaef;
+  font-size: 11px;
+}
+.status i, .sync-state i { width: 6px; height: 6px; background: #10af88; border-radius: 50%; }
+.status i { background: #3adcaf; }
+.status small { width: 100%; color: #97abc9; font-size: 10px; text-align: center; }
+.failed i, .offline i { background: var(--up); }
+header, footer { background: var(--surface); z-index: 5; }
+header { border-bottom: 1px solid var(--line); position: sticky; top: 0; }
+.bar, main { padding: 0 var(--gutter); }
+.bar { height: var(--bar); display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.menu { margin-left: -3px; margin-right: 2px; }
+.badge { color: var(--accent); background: var(--soft); padding: 2px 7px; border-radius: 4px; font-size: 12px; margin-left: 2px; }
+.sync-state, .clock { color: var(--body); display: flex; align-items: center; gap: 7px; font-size: 12px; }
+.sync-state { margin-left: 8px; }
+.sync-state span { color: var(--muted); border-left: 1px solid var(--grid); padding-left: 10px; margin-left: 3px; }
+.clock {
+  margin-left: auto;
+  padding-right: 12px;
+  border-right: 1px solid var(--line);
+  margin-right: 4px;
+}
+.clock time { color: var(--text); font-size: 14px; font-weight: 600; margin-left: 4px; }
+.spinning { animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(1turn); } }
+main { margin-top: var(--gap); }
+[role="alert"] { color: var(--up); margin-bottom: var(--gap); }
+[role="alert"] button { text-decoration: underline; margin-left: 10px; }
+footer {
+  position: fixed;
+  inset: auto 0 0 var(--rail);
+  border-top: 1px solid var(--line);
+}
+footer .bar { height: calc(var(--foot) - 1px); gap: 10px; }
+.play { background: #2362df; border-radius: 50%; color: white; width: 27px; height: 27px; }
+.play:hover { filter: brightness(1.12); }
+.position { display: flex; align-items: center; width: 60px; gap: 2px; }
+.position button { width: 20px; height: 22px; color: var(--muted); }
+.position button:hover { color: var(--accent); background: var(--soft); }
+output { color: var(--accent); font-weight: 650; font-size: 14px; }
+.timeline { flex: 1; margin: 0 8px; }
+input {
+  display: block;
+  margin: 0 -6px;
+  width: calc(100% + 12px);
+  height: 18px;
+  appearance: none;
+  background: linear-gradient(to right, var(--accent) var(--fill), var(--grid) var(--fill)) center / 100% 3px no-repeat;
   cursor: pointer;
-  touch-action: none;
+  accent-color: var(--accent);
 }
-
-.session-fill {
-  position: absolute;
-  top: 0;
-  left: 0;
-  height: 100%;
-  border-radius: 2px;
-  background: linear-gradient(90deg, rgba(70, 202, 139, 0.5), #46ca8b);
-}
-
-.session-knob {
-  position: absolute;
-  top: 50%;
+input::-webkit-slider-thumb {
+  appearance: none;
+  border-radius: 50%;
   width: 12px;
   height: 12px;
-  border-radius: 50%;
-  background: #eafff5;
-  box-shadow: 0 0 0 3px rgba(70, 202, 139, 0.32), 0 0 12px rgba(70, 202, 139, 0.6);
-  transform: translate(-50%, -50%);
-  cursor: grab;
+  border: 3px solid var(--accent);
+  background-color: var(--surface);
 }
-
-.session-track:active .session-knob {
-  cursor: grabbing;
-}
-
-.session-ticks {
-  position: relative;
-  height: 15px;
-}
-
-.tick {
+.ticks { position: relative; height: 17px; color: var(--muted); font-size: 11px; }
+.ticks span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.ticks span:first-child { transform: none; }
+.ticks span:last-child { transform: translateX(-100%); }
+.ticks span::before {
+  content: '';
   position: absolute;
-  top: 0;
-}
-
-.tick-line {
-  position: absolute;
-  top: 0;
-  left: 0;
+  top: -5px;
+  left: 50%;
   width: 1px;
-  height: 6px;
-  background: rgba(255, 255, 255, 0.32);
-  transform: translateX(-50%);
+  height: 4px;
+  background: var(--grid);
 }
-
-.tick-label {
-  position: absolute;
-  top: 9px;
-  left: 0;
-  transform: translateX(-50%);
-  font-style: normal;
-  font-size: 10px;
-  line-height: 1;
-  color: rgba(226, 240, 250, 0.62);
-  white-space: nowrap;
+.ticks span:first-child::before, .ticks span:last-child::before { display: none; }
+@media (min-width: 1001px) {
+  .collapsed { --rail: 46px; }
+  .collapsed .nav-text { display: none; }
+  .collapsed nav button { height: 38px; }
+  .collapsed .status { min-height: var(--foot); }
 }
-
-@media (max-width: 960px) {
-  .shell {
-    flex-direction: column;
-  }
-
-  .sidebar {
-    position: static;
-    width: 100%;
-    flex: none;
-    height: auto;
-    gap: 16px;
-    padding: 16px 18px;
-    border-right: none;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.14);
-  }
-
-  .nav {
-    flex-direction: row;
-    overflow-x: auto;
-  }
-
-  .nav-label,
-  .side-foot {
-    display: none;
-  }
-
-  .nav-item {
-    white-space: nowrap;
-  }
-
-  .topbar,
-  .content {
-    padding-left: 16px;
-    padding-right: 16px;
-  }
-
-  .footer {
-    left: 0;
-  }
-
-  .content {
-    margin: 14px 12px 16px;
-    padding-top: 18px;
-    border-radius: 18px;
-  }
+@media (max-width: 1000px) {
+  .shell { --rail: 0px; }
+  aside { width: 84px; }
+  .collapsed aside { display: none; }
+  .scrim { display: block; position: fixed; inset: 0; background: #07173266; z-index: 9; border-radius: 0; }
+  .ticks span:nth-child(even) { display: none; }
+}
+@media (max-width: 760px) {
+  .bar { gap: 3px; }
+  .clock { border: none; margin-right: 0; padding-right: 5px; }
+  .clock span, .clock svg, .sync-state span { display: none; }
+  .clock time { font-size: 13px; }
+  .badge { font-size: 11px; padding: 2px 6px; }
+  footer .bar { gap: 6px; }
+  .position { width: 55px; }
+  .ticks { font-size: 10px; }
+  .ticks span:not(:first-child, :nth-child(5), :last-child) { display: none; }
+  output { font-size: 13px; }
+}
+@media (max-width: 480px) {
+  .sync-state, .ticks span:nth-child(5) { display: none; }
+}
+@media (max-width: 350px) {
+  .clock { display: none; }
+  .badge { margin-right: auto; }
 }
 </style>

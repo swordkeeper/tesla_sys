@@ -1,772 +1,417 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { ElMessage } from 'element-plus'
-import { api, type StockSummary } from '../api/client'
+import { computed, ref, watch } from 'vue'
+import type { StockSummary } from '../api/client'
+import Icon from '../Icon.vue'
+import IndexTrend from './IndexTrend.vue'
+import { signed, tone } from './market'
 
-const stocks = ref<StockSummary[]>([])
-const loading = ref(false)
-const error = ref('')
+const props = defineProps<{
+  stocks: StockSummary[]
+  minute: number | null
+  loading: boolean
+  watchOnly: boolean
+}>()
+defineEmits<{ 'show-all': [] }>()
 
-// 占位数据：主要指数点位与涨幅（后续接真实数据源时替换）
-const indexes = [
-  { name: '全A指数', point: 1780.25, change_pct: 0.48 },
-  { name: '上证指数', point: 3412.56, change_pct: 0.62 },
-  { name: '深证成指', point: 10980.34, change_pct: 0.84 },
-  { name: '创业板指', point: 2287.11, change_pct: -0.35 },
-  { name: '科创50', point: 1024.77, change_pct: 1.12 },
-]
-async function load() {
-  loading.value = true
-  error.value = ''
+const search = ref('')
+const adding = ref(false)
+const rankModes = ['全部', '涨幅', '跌幅']
+const rankMode = ref(0)
+const watchlist = ref(new Set<string>())
+const storageKey = 'tesla_sys.watchlist'
+try {
+  watchlist.value = new Set(JSON.parse(localStorage.getItem(storageKey) ?? '[]'))
+} catch { /* 禁用本地存储时仍可在本次会话中自选。 */ }
+
+function toggleStar(symbol: string) {
+  const list = watchlist.value
+  if (list.has(symbol)) list.delete(symbol)
+  else list.add(symbol)
   try {
-    stocks.value = await api.listStocks()
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : String(e)
-    ElMessage.error('加载行情失败，请确认后端已启动')
-  } finally {
-    loading.value = false
+    localStorage.setItem(storageKey, JSON.stringify([...list]))
+  } catch { /* 存储空间不足时只更新当前页面。 */ }
+}
+
+watch(() => props.watchOnly, () => { search.value = ''; adding.value = false })
+
+const favorites = computed(() => props.stocks.filter(s => watchlist.value.has(s.symbol)))
+const hasFavorites = computed(() => props.watchOnly && favorites.value.length > 0)
+const sample = computed(() => hasFavorites.value ? favorites.value : props.stocks)
+const total = computed(() => sample.value.length)
+const rising = computed(() => sample.value.filter(s => s.change_pct > 0).length)
+const falling = computed(() => sample.value.filter(s => s.change_pct < 0).length)
+const ratio = computed(() => total.value ? Math.round(rising.value * 100 / total.value) : 0)
+const average = computed(() => sample.value.reduce((sum, s) => sum + s.change_pct, 0) / (total.value || 1))
+const choosing = computed(() => props.watchOnly && (adding.value || !hasFavorites.value))
+const candidates = computed(() => choosing.value ? props.stocks : sample.value)
+const maxChange = computed(() => Math.max(.01, ...candidates.value.map(s => Math.abs(s.change_pct))))
+const distribution = computed(() => {
+  const counts = Array(7).fill(0)
+  for (const { change_pct: change } of sample.value) {
+    const magnitude = Math.abs(change)
+    counts[3 + Math.sign(change) * (magnitude >= 3 ? 3 : magnitude >= 1 ? 2 : 1)]++
   }
-}
-
-onMounted(load)
-
-const upCount = computed(() => stocks.value.filter((s) => s.change_pct > 0).length)
-const downCount = computed(() => stocks.value.filter((s) => s.change_pct < 0).length)
-const flatCount = computed(() => stocks.value.filter((s) => s.change_pct === 0).length)
-
-const avgChange = computed(() => {
-  if (!stocks.value.length) return 0
-  return stocks.value.reduce((sum, s) => sum + s.change_pct, 0) / stocks.value.length
+  const max = Math.max(1, ...counts)
+  return ['≤−3%', '−3~−1', '−1~0', '平盘', '0~1', '1~3', '≥3%'].map((label, i) => ({
+    label, count: counts[i], height: counts[i] / max * 100 + '%', color: tone(i - 3),
+  }))
+})
+const ranking = computed(() => {
+  const directions = rankMode.value ? [rankMode.value === 1 ? 1 : -1] : [1, -1]
+  return directions.flatMap(order => sample.value.filter(s => s.change_pct * order > 0)
+    .sort((a, b) => (b.change_pct - a.change_pct) * order).slice(0, 3)
+    .map((stock, i) => ({ stock, place: i + 1 })))
 })
 
-const maxAbs = computed(() => Math.max(...stocks.value.map((s) => Math.abs(s.change_pct)), 0.01))
+function market(symbol: string) {
+  const suffix = symbol.split('.')[1]
+  return suffix === 'SH' ? '沪' : suffix === 'SZ' ? '深' : suffix === 'BJ' ? '京' : suffix
+}
 
-const upRatio = computed(() => {
-  const total = upCount.value + downCount.value
-  if (!total) return 50
-  return Math.round((upCount.value / total) * 100)
+// 接口仅返回最新价与涨跌幅，按百分比反推的涨跌额为近似值。
+function difference(s: StockSummary) {
+  return s.price * s.change_pct / (100 + s.change_pct)
+}
+
+const columns = [
+  { key: 'price', label: '最新价' },
+  { key: 'change', label: '估算涨跌额' },
+  { key: 'change_pct', label: '涨跌幅' },
+] as const
+type SortKey = typeof columns[number]['key']
+const sortKey = ref<SortKey>()
+const ascending = ref(false)
+function sortBy(key: SortKey) {
+  if (key !== sortKey.value) {
+    sortKey.value = key
+    ascending.value = false
+  } else if (!ascending.value) ascending.value = true
+  else sortKey.value = undefined
+}
+const rows = computed(() => {
+  const query = search.value.trim().toUpperCase()
+  const matches = candidates.value.filter(s => s.name.includes(query) || s.symbol.includes(query))
+  const key = sortKey.value
+  if (!key) return matches
+  const value = (s: StockSummary) => key === 'change' ? difference(s) : s[key]
+  return matches.sort((a, b) => (value(a) - value(b)) * (ascending.value ? 1 : -1))
 })
-
-const gainers = computed(() => [...stocks.value].sort((a, b) => b.change_pct - a.change_pct).slice(0, 3))
-const losers = computed(() => [...stocks.value].sort((a, b) => a.change_pct - b.change_pct).slice(0, 3))
-
-function signed(v: number) {
-  return `${v >= 0 ? '+' : ''}${v.toFixed(2)}`
-}
-
-function meterWidth(v: number) {
-  return `${Math.max(8, Math.round((Math.abs(v) / maxAbs.value) * 100))}%`
-}
-
-function tone(v: number) {
-  if (v > 0) return 'up'
-  if (v < 0) return 'down'
-  return 'flat'
-}
 </script>
 
 <template>
-  <section class="board">
-    <div class="board-head">
-      <article class="index-card">
-        <div class="index-card-head">
-          <span class="index-card-title">主要指数</span>
-        </div>
+  <div class="board" :style="{ '--table-rows': Math.min(6, Math.max(1, candidates.length)) }">
+    <IndexTrend :minute="minute" />
 
-        <div class="index-grid">
-          <div v-for="idx in indexes" :key="idx.name" class="index-item">
-            <span class="idx-name">{{ idx.name }}</span>
-            <span class="idx-chg" :class="tone(idx.change_pct)">{{ signed(idx.change_pct) }}%</span>
-            <span class="idx-point">{{ idx.point.toFixed(2) }}</span>
-          </div>
-        </div>
-      </article>
-    </div>
-
-    <div v-if="error" class="error-banner">
-      <strong>接口异常</strong>
-      <span>{{ error }}</span>
-    </div>
-
-    <div class="kpis">
-      <div class="kpi">
-        <div class="kpi-label">下跌家数</div>
-        <div class="kpi-value down">{{ downCount }}</div>
-        <div class="kpi-note">平盘 {{ flatCount }} 只</div>
+    <section class="mood panel">
+      <div class="panel-head">
+        <h2>市场情绪</h2>
+        <span class="sample">{{ hasFavorites ? '自选' : watchOnly ? '暂无自选 · 全部样本' : '样本' }} {{ total }} 只</span>
       </div>
-
-      <div class="kpi">
-        <div class="kpi-label">平均涨跌幅</div>
-        <div class="kpi-value" :class="tone(avgChange)">{{ signed(avgChange) }}%</div>
-        <div class="kpi-note">按等权计算</div>
+      <div class="gauge">
+        <svg viewBox="0 0 240 125" aria-hidden="true">
+          <defs>
+            <linearGradient id="spectrum">
+              <stop stop-color="#11b994" />
+              <stop offset=".26" stop-color="#65d4b4" />
+              <stop offset=".5" stop-color="#ffc666" />
+              <stop offset=".74" stop-color="#ff9072" />
+              <stop offset="1" stop-color="#f44a61" />
+            </linearGradient>
+          </defs>
+          <path d="M18 120 A102 102 0 0 1 222 120" :stroke="total ? 'url(#spectrum)' : 'var(--grid)'"
+            stroke-width="17" fill="none" stroke-dasharray="4.6 1.89" />
+          <path d="M34 120 A86 86 0 0 1 206 120" stroke="var(--grid)" fill="none" stroke-width="1.2" />
+          <path v-if="total" d="M120 31 L114 14 Q120 10 126 14 Z" fill="var(--text)"
+            stroke="var(--surface)" stroke-width="2.5" stroke-linejoin="round"
+            :transform="`rotate(${ratio * 1.8 - 90} 120 120)`" />
+        </svg>
+        <div class="readout"><strong>{{ total ? ratio + '%' : '—' }}</strong>上涨占比</div>
       </div>
-
-      <div class="kpi">
-        <div class="kpi-label">多空比</div>
-        <div class="kpi-value">{{ upRatio }}%</div>
-        <div class="kpi-note">上涨占比</div>
+      <div class="counts">
+        <span>上涨 <b class="up">{{ rising }}</b></span>
+        <span>平盘 <b>{{ total - rising - falling }}</b></span>
+        <span>下跌 <b class="down">{{ falling }}</b></span>
       </div>
-    </div>
-
-    <div class="grid">
-      <div class="panel">
-        <div class="panel-head">
-          <div class="panel-title">行情列表</div>
-          <div class="panel-meta">{{ stocks.length }} 条</div>
-        </div>
-
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th style="width: 132px">代码</th>
-                <th>名称</th>
-                <th style="width: 110px" class="ta-r">最新价</th>
-                <th style="width: 120px" class="ta-r">涨跌幅</th>
-                <th style="width: 140px">强度</th>
-              </tr>
-            </thead>
-
-            <tbody v-if="loading && !stocks.length">
-              <tr v-for="i in 5" :key="i">
-                <td colspan="5"><div class="skeleton"></div></td>
-              </tr>
-            </tbody>
-
-            <tbody v-else-if="stocks.length">
-              <tr v-for="row in stocks" :key="row.symbol">
-                <td><span class="sym">{{ row.symbol }}</span></td>
-                <td><span class="name">{{ row.name }}</span></td>
-                <td class="ta-r"><span class="price">{{ row.price.toFixed(2) }}</span></td>
-                <td class="ta-r">
-                  <span class="pill" :class="tone(row.change_pct)">
-                    {{ signed(row.change_pct) }}%
-                  </span>
-                </td>
-                <td>
-                  <div class="meter" :class="tone(row.change_pct)">
-                    <span :style="{ width: meterWidth(row.change_pct) }"></span>
-                  </div>
-                </td>
-              </tr>
-            </tbody>
-
-            <tbody v-else>
-              <tr>
-                <td colspan="5" class="empty">暂无行情数据</td>
-              </tr>
-            </tbody>
-          </table>
+      <div class="distribution" aria-label="涨跌幅分布，单位为百分比">
+        <div v-for="bin in distribution" :key="bin.label" :class="bin.color">
+          <i :style="{ height: bin.height }"><b>{{ bin.count }}</b></i>
+          <span>{{ bin.label }}</span>
         </div>
       </div>
+      <div class="average">
+        <Icon name="pulse" :size="17" />平均涨跌幅
+        <strong :class="tone(average)">{{ total ? signed(average) + '%' : '—' }}</strong>
+      </div>
+    </section>
 
-      <div class="side">
-        <div class="panel">
-          <div class="panel-head">
-            <div class="panel-title">市场情绪</div>
-            <div class="panel-meta">等权</div>
-          </div>
-
-          <div class="sentiment">
-            <div class="ratio">{{ upRatio }}<small>%</small></div>
-            <div class="ratio-cap">上涨标的占比</div>
-
-            <div class="sent-bar">
-              <i class="seg-up" :style="{ width: `${upRatio}%` }"></i>
-              <i class="seg-flat" :style="{ width: `${stocks.length ? (flatCount / stocks.length) * 100 : 0}%` }"></i>
-              <i class="seg-down" :style="{ width: `${stocks.length ? (downCount / stocks.length) * 100 : 0}%` }"></i>
-            </div>
-
-            <div class="sent-legend">
-              <span><i class="dot up"></i>涨 {{ upCount }}</span>
-              <span><i class="dot flat"></i>平 {{ flatCount }}</span>
-              <span><i class="dot down"></i>跌 {{ downCount }}</span>
-            </div>
-          </div>
-        </div>
-
-        <div class="panel">
-          <div class="panel-head">
-            <div class="panel-title">涨跌榜</div>
-            <div class="panel-meta">TOP 3</div>
-          </div>
-
-          <div class="rank">
-            <div class="rank-group">
-              <span class="rank-tag up">涨幅</span>
-              <div v-for="(s, i) in gainers" :key="s.symbol" class="rank-row">
-                <span class="rank-idx">{{ i + 1 }}</span>
-                <span class="rank-name">
-                  {{ s.name }}
-                  <small>{{ s.symbol }}</small>
-                </span>
-                <span class="rank-val up">{{ signed(s.change_pct) }}%</span>
+    <section class="quotes panel">
+      <div class="panel-head">
+        <h2>{{ choosing ? '添加自选' : watchOnly ? '自选行情' : '个股行情' }}</h2>
+        <span class="count">{{ rows.length }}</span>
+        <span v-if="choosing" class="hint">点击星标加入自选</span>
+        <button v-if="hasFavorites" class="choose" @click="adding = !adding; search = ''">
+          {{ choosing ? '完成' : '＋ 添加自选' }}
+        </button>
+        <label class="search">
+          <Icon name="search" :size="16" />
+          <input v-model="search" type="search" placeholder="搜索名称或代码" aria-label="搜索名称或代码" />
+        </label>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th class="stock">股票名称</th>
+            <th class="code">市场 / 代码</th>
+            <th v-for="col in columns" :key="col.key" :class="col.key"
+              :aria-sort="sortKey !== col.key ? 'none' : ascending ? 'ascending' : 'descending'">
+              <button @click="sortBy(col.key)" :title="col.key === 'change' ? '按最新价和涨跌幅估算' : '点击切换排序'">
+                {{ col.label }}<i></i>
+              </button>
+            </th>
+            <th class="strength" title="涨跌幅绝对值相对于样本最大值的比例">相对强度</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="s in rows" :key="s.symbol">
+            <td>
+              <div class="identity">
+                <button class="star" :aria-pressed="watchlist.has(s.symbol)"
+                  :title="(watchlist.has(s.symbol) ? '移出自选 ' : '加入自选 ') + s.name"
+                  @click="adding = choosing; toggleStar(s.symbol)">
+                  <Icon name="star" :size="15" :filled="watchlist.has(s.symbol)" />
+                </button>
+                <b>{{ s.name }}</b>
               </div>
-            </div>
-
-            <div class="rank-group">
-              <span class="rank-tag down">跌幅</span>
-              <div v-for="(s, i) in losers" :key="s.symbol" class="rank-row">
-                <span class="rank-idx">{{ i + 1 }}</span>
-                <span class="rank-name">
-                  {{ s.name }}
-                  <small>{{ s.symbol }}</small>
-                </span>
-                <span class="rank-val down">{{ signed(s.change_pct) }}%</span>
+            </td>
+            <td class="code"><span>{{ market(s.symbol) }}</span>{{ s.symbol.split('.')[0] }}</td>
+            <td>{{ s.price.toFixed(2) }}</td>
+            <td class="change" :class="tone(s.change_pct)">{{ signed(difference(s)) }}</td>
+            <td><span class="percent" :class="tone(s.change_pct)">{{ signed(s.change_pct) }}%</span></td>
+            <td class="strength">
+              <div class="meter" :class="tone(s.change_pct)">
+                <div :style="{ width: Math.abs(s.change_pct) / maxChange * 100 + '%' }"></div>
               </div>
-            </div>
-          </div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <div v-if="!rows.length" class="empty" aria-live="polite">
+        <template v-if="loading">正在加载行情…</template>
+        <template v-else-if="search.trim()">没有匹配的股票 <button @click="search = ''">清空搜索</button></template>
+        <template v-else-if="watchOnly">点击股票名称前的星标加入自选
+          <button @click="$emit('show-all')">查看全部股票</button>
+        </template>
+        <template v-else>暂无行情数据</template>
+      </div>
+    </section>
+
+    <section class="rank panel">
+      <div class="panel-head">
+        <h2>{{ hasFavorites ? '自选涨跌排行' : watchOnly ? '样本涨跌排行' : '涨跌排行' }}</h2>
+        <div class="tabs">
+          <button v-for="(label, i) in rankModes" :key="label" :aria-pressed="rankMode === i"
+            @click="rankMode = i">{{ label }}</button>
         </div>
       </div>
-    </div>
-  </section>
+      <div class="rank-head"><span>排名</span><span>名称</span><span>代码</span><span>最新价</span><span>涨跌幅</span></div>
+      <ol v-if="ranking.length">
+        <li v-for="{ stock: s, place } in ranking" :key="s.symbol">
+          <span class="place" :class="tone(s.change_pct)">{{ place }}</span>
+          <b>{{ s.name }}</b><small>{{ s.symbol.split('.')[0] }}</small>
+          <span>{{ s.price.toFixed(2) }}</span>
+          <strong :class="tone(s.change_pct)">{{ signed(s.change_pct) }}%</strong>
+        </li>
+      </ol>
+      <div v-else class="empty">暂无符合条件的个股</div>
+    </section>
+  </div>
 </template>
 
 <style scoped>
 .board {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-  animation: rise 0.5s ease both;
-}
-
-/* ---------- 标题区 ---------- */
-.board-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-
-/* 大标签卡：主要指数 */
-.index-card {
-  flex: 1 1 480px;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 12px 16px 14px;
-  border: 1px solid rgba(56, 150, 110, 0.22);
-  border-radius: var(--radius);
-  background: linear-gradient(160deg, #eaf8f0, #e1f3e8);
-  box-shadow: var(--shadow);
-}
-
-.index-card-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.index-card-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  font-size: 15px;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  color: #245a48;
-}
-
-.index-card-title::before {
-  content: '';
-  width: 4px;
-  height: 16px;
-  border-radius: 2px;
-  background: linear-gradient(180deg, #46ca8b, #2fae74);
-}
-
-.index-grid {
+  --row: 32px;
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 12px;
+  grid-template-columns: minmax(0, 2.15fr) minmax(310px, 1fr);
+  grid-template-rows: auto minmax(206px, 1fr) auto;
+  min-height: calc(100dvh - var(--bar) - var(--foot) - 2 * var(--gap) - 1px);
+  gap: var(--gap);
 }
-
-/* ---------- 错误提示 ---------- */
-.error-banner {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 18px;
-  border: 1px solid rgba(212, 83, 94, 0.3);
-  border-radius: 13px;
-  background: rgba(212, 83, 94, 0.1);
-  color: #c04450;
-  font-size: 13px;
-}
-
-.error-banner strong {
-  color: #ad3440;
-}
-
-/* ---------- KPI ---------- */
-.kpis {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
-}
-
-.kpi {
+.mood { display: flex; flex-direction: column; container-type: size; }
+.sample, .hint { font-size: 12px; color: var(--muted); }
+.gauge {
+  margin: auto;
   position: relative;
-  overflow: hidden;
-  padding: 18px 20px 16px;
-  border: 1px solid rgba(56, 150, 110, 0.18);
-  border-radius: var(--radius);
-  background: linear-gradient(160deg, #eefaf3, #e4f4ea);
-  box-shadow: var(--shadow);
-  transition: transform 0.25s, border-color 0.25s, box-shadow 0.25s;
+  height: min(37cqh, 46cqw, 170px);
+  flex-shrink: 0;
+  aspect-ratio: 240 / 125;
 }
-
-.kpi:nth-child(1) {
-  background: linear-gradient(160deg, #eaf8f0, #e1f3e8);
-}
-
-.kpi:nth-child(2) {
-  background: linear-gradient(160deg, #ecf9f2, #e2f4e9);
-}
-
-.kpi:nth-child(3) {
-  background: linear-gradient(160deg, #eef9f1, #e5f4ec);
-}
-
-.kpi:nth-child(4) {
-  background: linear-gradient(160deg, #ebf8f1, #e0f3e7);
-}
-
-.kpi::after {
-  content: '';
-  position: absolute;
-  right: -46px;
-  bottom: -76px;
-  width: 170px;
-  height: 170px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(56, 191, 124, 0.2), transparent 66%);
-  pointer-events: none;
-}
-
-.kpi:hover {
-  transform: translateY(-2px);
-  border-color: rgba(56, 150, 110, 0.34);
-  box-shadow: var(--shadow-lift);
-}
-
-.kpi-label {
-  font-size: 12px;
-  letter-spacing: 0.08em;
-  color: #4f7a6b;
-}
-
-.kpi-value {
-  margin-top: 11px;
-  font-size: 30px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.03em;
-  line-height: 1.05;
-  color: var(--text);
-}
-
-.kpi-note {
-  margin-top: 7px;
-  font-size: 12px;
-  color: var(--text-3);
-}
-
-/* 大标签卡内的单个指数（浅色小标签） */
-.index-item {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-  min-width: 0;
-  padding: 12px 15px 13px;
-  border: 1px solid rgba(56, 150, 110, 0.14);
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.55);
-}
-
-.idx-name {
-  font-size: 13px;
-  letter-spacing: 0.01em;
-  color: #4f7a6b;
-  white-space: nowrap;
-}
-
-.idx-chg {
-  font-size: 28px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.04em;
-  line-height: 1.08;
-  white-space: nowrap;
-}
-
-.idx-point {
-  font-family: ui-monospace, 'Cascadia Mono', monospace;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.04em;
-  color: var(--text-3);
-  white-space: nowrap;
-}
-
-/* ---------- 主体网格 ---------- */
-.grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr);
-  gap: 16px;
-  align-items: start;
-}
-
-.side {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.panel {
-  overflow: hidden;
-  border: 1px solid rgba(56, 150, 110, 0.18);
-  border-radius: var(--radius);
-  background: linear-gradient(165deg, #ecf9f2 0%, #e2f4e9 100%);
-  box-shadow: var(--shadow);
-}
-
-.panel-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 15px 20px;
-  border-bottom: 1px solid rgba(56, 150, 110, 0.16);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.68), rgba(224, 243, 232, 0.55));
-}
-
-.panel-title {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text);
-}
-
-.panel-meta {
-  font-size: 12px;
-  color: var(--text-3);
-  font-variant-numeric: tabular-nums;
-}
-
-/* ---------- 表格 ---------- */
-.table-wrap {
-  overflow-x: auto;
-}
-
-table {
-  width: 100%;
-  min-width: 640px;
-  border-collapse: collapse;
-}
-
-thead th {
-  padding: 12px 20px;
-  border-bottom: 1px solid rgba(56, 150, 110, 0.16);
-  background: rgba(255, 255, 255, 0.6);
-  color: #4f7a6b;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.14em;
-  text-align: left;
-  white-space: nowrap;
-}
-
-tbody td {
-  padding: 13px 20px;
-  border-bottom: 1px solid rgba(56, 150, 110, 0.16);
-  font-size: 14px;
-}
-
-tbody tr:last-child td {
-  border-bottom: none;
-}
-
-tbody tr {
-  transition: background 0.18s;
-}
-
-tbody tr:hover {
-  background: rgba(255, 255, 255, 0.6);
-}
-
-.ta-r {
-  text-align: right;
-}
-
-.sym {
-  font-family: ui-monospace, 'Cascadia Mono', monospace;
-  font-size: 12.5px;
-  color: #587983;
-}
-
-.name {
-  font-weight: 600;
-  color: var(--text);
-}
-
-.price {
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--text);
-}
-
-.pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 4px 10px;
-  border-radius: 999px;
-  font-size: 12.5px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-
-.pill.up {
-  border: 1px solid rgba(212, 83, 94, 0.28);
-  background: var(--up-soft);
-  color: #c44a55;
-}
-
-.pill.down {
-  border: 1px solid rgba(18, 161, 121, 0.28);
-  background: var(--down-soft);
-  color: #0f8c69;
-}
-
-.pill.flat {
-  border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.6);
-  color: #4f7a6b;
-}
-
-.meter {
-  width: 100%;
-  max-width: 112px;
-  height: 6px;
-  border-radius: 999px;
-  background: rgba(56, 150, 110, 0.2);
-  overflow: hidden;
-}
-
-.meter span {
+.gauge svg { width: 100%; height: 100%; }
+.readout { position: absolute; inset: auto 0 2%; text-align: center; color: var(--muted); font-size: 12px; }
+.readout strong {
   display: block;
-  height: 100%;
-  border-radius: 999px;
-}
-
-.meter.up span {
-  background: linear-gradient(90deg, #f0a2a8, #d4535e);
-}
-
-.meter.down span {
-  background: linear-gradient(90deg, #7fd9b0, #12a179);
-}
-
-.meter.flat span {
-  background: rgba(56, 150, 110, 0.32);
-}
-
-.empty {
-  padding: 42px 20px;
-  text-align: center;
-  color: var(--text-3);
-  font-size: 13px;
-}
-
-.skeleton {
-  height: 14px;
-  border-radius: 7px;
-  background: linear-gradient(90deg, #e6f4eb 25%, #d9eddf 37%, #e6f4eb 63%) 0 0 / 420px 100% repeat-x;
-  animation: shimmer 1.4s linear infinite;
-}
-
-/* ---------- 市场情绪 ---------- */
-.sentiment {
-  padding: 20px;
-}
-
-.ratio {
-  font-size: 38px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.03em;
-  line-height: 1;
+  font: 650 clamp(25px, 10cqh, 43px)/1.16 "Segoe UI", sans-serif;
   color: var(--text);
+  letter-spacing: -1px;
 }
-
-.ratio small {
-  margin-left: 2px;
-  font-size: 16px;
-  color: var(--text-3);
-}
-
-.ratio-cap {
-  margin-top: 7px;
-  font-size: 12px;
-  color: var(--text-3);
-}
-
-.sent-bar {
+.counts { display: flex; margin: 4px var(--pad) auto; }
+.counts span { flex: 1; text-align: center; color: var(--body); font-size: 12px; line-height: 1.2; }
+.counts span + span { border-left: 1px solid var(--line); }
+.counts b { margin-left: 5px; font-size: 17px; vertical-align: -1px; font-weight: 600; }
+.distribution {
   display: flex;
-  gap: 2px;
-  height: 10px;
-  margin: 16px 0 12px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: rgba(56, 150, 110, 0.2);
+  margin: auto var(--pad) 26px;
+  padding-top: 16px;
+  height: clamp(55px, 20cqh, 110px);
 }
-
-.sent-bar i {
-  display: block;
-  height: 100%;
-  transition: width 0.6s ease;
-}
-
-.seg-up {
-  background: linear-gradient(90deg, #f0a2a8, #d4535e);
-}
-
-.seg-flat {
-  background: #b9d6c4;
-}
-
-.seg-down {
-  background: linear-gradient(90deg, #7fd9b0, #12a179);
-}
-
-.sent-legend {
+.distribution div {
+  flex: 1;
+  position: relative;
   display: flex;
-  justify-content: space-between;
-  font-size: 12px;
-  color: var(--text-2);
+  align-items: end;
+  justify-content: center;
+  border-bottom: 1px solid var(--grid);
 }
-
-.sent-legend span {
-  display: inline-flex;
+.distribution i {
+  position: relative;
+  width: 53%;
+  max-width: 32px;
+  border-radius: 2px 2px 0 0;
+  background: currentColor;
+}
+.distribution b, .distribution span { position: absolute; left: 50%; transform: translateX(-50%); }
+.distribution b { bottom: 100%; font: 600 12px/16px "Segoe UI", sans-serif; }
+.distribution span { top: calc(100% + 3px); color: var(--muted); font-size: 11px; white-space: nowrap; }
+.average {
+  margin: 0 var(--pad);
+  height: clamp(32px, 11cqh, 42px);
+  border-top: 1px solid var(--line);
+  display: flex;
   align-items: center;
   gap: 6px;
+  color: var(--body);
+  font-size: 12px;
+}
+.average svg { color: var(--muted); }
+.average strong { font-size: 15px; margin-left: auto; font-weight: 650; }
+@container (height < 315px) {
+  .gauge { height: 32cqh; }
+  .distribution { height: 48px; margin-bottom: 22px; }
+}
+@container (height < 265px) {
+  .distribution { display: none; }
+  .gauge { height: min(46cqh, 46cqw); }
 }
 
-.dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
+.quotes, .rank {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  min-height: calc(67px + var(--table-rows) * var(--row));
 }
-
-.dot.up {
-  background: var(--up);
-}
-
-.dot.down {
-  background: var(--down);
-}
-
-.dot.flat {
-  background: #b9d6c4;
-}
-
-/* ---------- 涨跌榜 ---------- */
-.rank {
-  padding: 6px 12px 14px;
-}
-
-.rank-group + .rank-group {
-  margin-top: 8px;
-}
-
-.rank-tag {
-  display: inline-block;
-  padding: 3px 9px;
-  border-radius: 999px;
-  font-size: 11px;
-  letter-spacing: 0.08em;
-}
-
-.rank-tag.up {
-  background: var(--up-soft);
-  color: #c44a55;
-}
-
-.rank-tag.down {
-  background: var(--down-soft);
-  color: #0f8c69;
-}
-
-.rank-row {
+.quotes .panel-head { gap: 7px; white-space: nowrap; }
+.count { font-size: 12px; padding: 0 6px; background: var(--subtle); color: var(--body); border-radius: 4px; }
+.choose { color: var(--accent); font-size: 12px; height: 24px; padding: 0 6px; }
+.choose:hover { background: var(--soft); }
+.search {
+  margin-left: auto;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 9px 8px;
-  border-radius: 10px;
-  transition: background 0.18s;
+  gap: 5px;
+  color: var(--muted);
+  padding: 0 7px;
+  height: 26px;
+  border: 1px solid var(--line);
+  background: var(--subtle);
+  width: min(188px, 42%);
+  border-radius: 4px;
 }
-
-.rank-row:hover {
-  background: rgba(255, 255, 255, 0.6);
+.search:focus-within { border-color: var(--accent); }
+.search input { min-width: 0; flex: 1; border: 0; background: transparent; outline: none; color: var(--text); font-size: 12px; }
+.search input::placeholder { color: var(--muted); }
+table { width: 100%; border-collapse: collapse; text-align: right; white-space: nowrap; }
+th, td { padding: 0; }
+th, .rank-head { background: var(--subtle); color: var(--muted); height: 27px; font-size: 12px; font-weight: 400; }
+th button { gap: 5px; padding-block: 4px; }
+th button:hover { color: var(--accent); }
+th i { display: grid; gap: 2px; }
+th i::before, th i::after { content: ''; border-inline: 3.5px solid transparent; }
+th i::before { border-bottom: 4px solid var(--flat); }
+th i::after { border-top: 4px solid var(--flat); }
+th[aria-sort="descending"] i::after { border-top-color: var(--accent); }
+th[aria-sort="ascending"] i::before { border-bottom-color: var(--accent); }
+.stock { width: 22%; padding-left: calc(var(--pad) + 24px); text-align: left; }
+.code { width: 15%; text-align: left; color: var(--muted); }
+.code span { display: inline-block; margin-right: 5px; font-size: 10px; color: var(--body); border: 1px solid var(--grid); border-radius: 3px; padding: 0 2px; }
+.strength { width: 18%; padding-right: var(--pad); }
+td, li { height: var(--row); font-size: 13px; font-weight: 550; }
+tr + tr td, li + li { border-top: 1px solid var(--line); }
+tbody tr:hover, li:hover { background: var(--subtle); }
+.identity { display: flex; align-items: center; text-align: left; margin-left: calc(var(--pad) - 5px); gap: 4px; }
+.star { color: #a6b2c6; width: 25px; height: 28px; }
+.star[aria-pressed="true"], .star:hover { color: #efad25; }
+.identity b, li b { font-size: 13px; font-weight: 600; }
+li small { color: var(--muted); font-weight: 400; font-size: 12px; }
+.percent {
+  display: inline-block;
+  padding: 1px 0;
+  text-align: center;
+  min-width: 67px;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  border-radius: 3px;
 }
-
-.rank-idx {
-  width: 16px;
-  font-size: 11px;
-  color: var(--text-3);
-  font-variant-numeric: tabular-nums;
+.meter { height: 5px; width: 75%; max-width: 110px; margin-left: auto; background: var(--line); border-radius: 2px; }
+.meter div { height: 100%; background: currentColor; border-radius: inherit; }
+.empty { margin: auto; padding: 16px 8px; color: var(--muted); text-align: center; }
+.empty button { color: var(--accent); padding: 0 8px; }
+.tabs { display: flex; border-radius: 4px; background: var(--subtle); padding: 2px; }
+.tabs button { font-size: 12px; color: var(--muted); padding: 2px 9px; border-radius: 3px; }
+.tabs [aria-pressed="true"] { color: var(--accent); background: var(--surface); font-weight: 600; box-shadow: 0 1px 4px #1a2a521a; }
+ol { list-style: none; margin: 0; padding: 0; }
+li, .rank-head {
+  display: grid;
+  grid-template-columns: .58fr 1.15fr 1fr 1fr 1.08fr;
+  align-items: center;
+  padding: 0 var(--pad);
 }
-
-.rank-name {
-  flex: 1;
-  min-width: 0;
-  font-size: 13.5px;
-  font-weight: 500;
-  color: var(--text);
+li > :nth-last-child(-n+2), .rank-head > :nth-last-child(-n+2) { text-align: right; }
+.place {
+  border-radius: 3px;
+  width: 18px;
+  height: 18px;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  text-align: center;
+  font: 650 12px/18px "Segoe UI", sans-serif;
 }
-
-.rank-name small {
-  display: block;
-  margin-top: 2px;
-  font-family: ui-monospace, 'Cascadia Mono', monospace;
-  font-size: 11px;
-  color: var(--text-3);
+@media (max-height: 740px) { .board { --row: 30px; } }
+@media (max-width: 1080px) {
+  .board { grid-template-columns: minmax(0, 1fr) 300px; }
+  .strength { width: 16%; }
+  .stock { width: 23%; }
+  .hint { display: none; }
 }
-
-.rank-val {
-  font-size: 13px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
+@media (max-width: 900px) {
+  .board { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 252px auto auto auto; min-height: 0; }
+  .mood { height: 244px; }
+  .quotes { grid-row: 3; }
+  .quotes, .rank { min-height: 0; }
+  .empty { padding: 32px 8px; }
 }
-
-/* ---------- 颜色与响应式 ---------- */
-.up {
-  color: var(--up);
+@media (max-width: 600px) {
+  .board { grid-template-rows: auto 220px auto auto auto; }
+  .identity { margin-left: 3px; gap: 1px; }
+  .strength { display: none; }
+  th.change_pct, td:nth-child(5) { padding-right: 8px; }
+  .percent { min-width: 59px; }
+  .stock { width: 24%; padding-left: 29px; }
+  .code { width: 20%; }
+  .search { padding: 0 5px; gap: 3px; }
 }
-
-.down {
-  color: var(--down);
-}
-
-.flat {
-  color: var(--text-2);
-}
-
-@media (max-width: 1240px) {
-  .grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-@media (max-width: 640px) {
-  .kpis {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .index-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
+@media (max-width: 464px) {
+  .change, .count { display: none; }
+  .stock { width: 30%; }
+  .code { width: 23%; }
+  .code span { margin-right: 2px; }
+  .identity b, li b, td { font-size: 12px; }
+  .search { width: 39%; }
 }
 </style>
