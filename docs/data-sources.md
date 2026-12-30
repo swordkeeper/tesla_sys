@@ -1,9 +1,27 @@
-# 数据源与外部资源登记
+﻿# 数据源与外部资源登记
+
+## 同花顺 Level2 主力大单（大红球圆圈数据）
+
+| 项 | 内容 |
+| --- | --- |
+| 名称 | 同花顺 Level2 `mainMonitorDetail` 主力大单 |
+| 接口 | `https://vaserviece.10jqka.com.cn/Level2/index.php?op=mainMonitorDetail&stockcode=六位代码` |
+| 请求要求 | GET；`Referer: http://stockpage.10jqka.com.cn/`；普通 User-Agent；返回 gzip 压缩 JSON |
+| 用途 | 「大红球」页面分时图上的红绿大单圆圈（`tradetype` 1 买 / 2 卖，`money` 单位元） |
+| 接入位置 | `backend/app/services/bigorder_service.py`、`backend/app/services/intraday_service.py` |
+| 限流约定 | 一股一请求；官方建议单股缓存 30～60 秒（明确需要可缩到 15～30 秒）；本项目按用户要求改为 2 秒刷新一次（单股约 0.5 次/秒，仍在文档「总速率约 2 次/秒以内」的有效范围），连续失败时退避 30 秒 |
+| 状态 | 已接入（2026-12-16） |
+
+## 变更记录
+
+| 日期 | 变更 |
+| --- | --- |
+| 2026-12-16 | 登记并接入同花顺 Level2 主力大单接口，用于大红球页面的红绿大单圆圈 |
 
 > 记录本项目**调用的数据源、下载的外部资源、参考链接**（含未接入的候选）。
 > 规则：每发现/新增一个数据源或外部资源，必须登记：名称、链接、许可、获取方式、用途、状态、接入位置。
 > **密钥/Token 一律不写在本文件**，只记录其在环境变量中的名称（如 `TESLA_TUSHARE_TOKEN`）。
-> 最后更新：2026-12-30
+> 最后更新：2026-12-31
 
 ---
 
@@ -19,8 +37,12 @@
 | 通达信 TQ 日内分钟价格 | 本机接口 | [配置示例](../backend/.env.example) | 用户已有商业客户端，遵循其许可与行情权限 | 只读 `get_market_data(period="1m", count=240, fill_data=False)` 的 Open、Close | 沪深北标的分时简图 | **已启用，仅单板展开** | [取数](../backend/app/providers/tdx_quotes.py)、[绘制](../frontend/src/views/StockSparkline.vue) |
 | 通达信 TQ 批量报价和涨跌停价 | 本机接口 | [配置示例](../backend/.env.example) | 用户已有商业客户端，遵循其许可与行情权限 | 只读 `get_pricevol` 和 `get_more_info` 的 `HqDate`、`ZTPrice`、`DTPrice` | 境内批量获取现价与昨收，核对交易日和涨跌停价 | **已启用，仅实时板块** | [tdx_quotes.py](../backend/app/providers/tdx_quotes.py) |
 | 板块内容和显示顺序 | 项目本机文件 | [快照与排序文件的保存位置](realtime-sectors.md#排序置顶与锁定) | 限本机使用 | 成功读取后保存内容，另存顺序、置顶和锁定状态 | 离线查看和持久化排序，不写回通达信 | **已启用** | [sector_service.py](../backend/app/services/sector_service.py) |
+| fupan_sys 本地历史数据 | 本地文件迁移 | `E:\fupan_sys`（不在本仓库内） | 项目自有 | 一次性脚本读取 `问题记录/问题清单.md`、`每日陈述/YYYY/MM/YYYY-MM-DD.md` 导入 | 复盘记录的历史问题与每日陈述 | **已迁移**（导入后不再依赖源目录） | `<data_dir>/fupan/`（`TESLA_DATA_DIR`） |
+| 通达信 TQ（TQ 数据接口） | 本机行情终端 | 本机 `E:\tdx`（`TdxW.exe`） | 商业客户端（用户本机已有） | 本机 Python 加载 `E:\tdx\PYPlugins\user\tqcenter.py`，`tq.initialize(<真实 py 路径>)` 连接运行中的客户端 | **本地库行情数据源**：A 股各级别 K 线（1m/5m/30m/1d/1w/1mon）+ 分时（1m 还原） | **已启用** | [backend/app/providers/tdx_tq.py](../backend/app/providers/tdx_tq.py) |
 
 行情总览使用 `TESLA_DATA_PROVIDER`（默认 `mock`）。实时板块独立配置，仅读取 `get_user_sector()` 返回的自定义板块，再用 `get_stock_list_in_sector(code, block_type=1, list_type=1)` 读取成员。系统板块和独立自选股列表不参与同步。代码可悬停查看。查询涨速时一并读取快照中的 Now 和 LastClose。其他境内标的优先取批量报价，缺项再查单只快照，收盘后使用日期核验过的日线 Close。港美市场使用本机快照，按当地工作日和常规时段安排更新，未接入独立的境外节假日日历。
+
+本地库行情采集固定使用通达信 TQ。插件目录默认为 `E:\tdx\PYPlugins\user`，可通过 `TESLA_TQ_USER_DIR` 覆盖。此设置与实时板块的安装目录配置独立。
 
 ---
 
@@ -28,14 +50,17 @@
 
 | 名称 | 链接 | 许可 / 费用 | 是否需要 Token | 特点 | 状态 |
 | --- | --- | --- | --- | --- | --- |
-| AKShare | https://akshare.akfamily.xyz/ ｜ https://github.com/akfamily/akshare | 开源免费（MIT） | 否 | A 股/基金/期货/宏观，接口多，社区活跃 | 评估中 |
+| AKShare | https://akshare.akfamily.xyz/ ｜ https://github.com/akfamily/akshare | 开源免费（MIT） | 否 | A 股/基金/期货/宏观，接口多，社区活跃 | 备选（TQ 不可用时再评估） |
 | Tushare | https://tushare.pro | 免费 + 积分制 | 是（`TESLA_TUSHARE_TOKEN`） | 数据规范、字段统一，部分接口需积分 | 评估中 |
 | BaoStock | http://baostock.com | 免费 | 否 | 历史行情稳定，实时性弱 | 备选 |
 | 通达信 TQ 财务接口 | 本机安装 `C:\new_tdx64`（通达信金融终端64 7.73） | 商业客户端（用户本机已有） | 否（依赖本机客户端登录） | 可读财务等 | 财务未接入，板块及行情读取见上表 |
+| 东方财富 / 同花顺公开接口 | — | 商业站点公开数据 | 否 | 需自行解析，稳定性无保证 | 不用于本地库行情回退。大红球的主力大单接口见上文 |
 
 > 接入时需新增 `backend/app/providers/<name>.py` 实现 `MarketDataProvider` 接口，并在本表把状态改为「已启用」。
 
 ### 2.1 通达信 TQ 实测结论（2026-12-11）
+
+> 2026-12-14 更正：通达信实际安装路径为 **`E:\tdx`**（不是 `C:\new_tdx64`），TQ 插件位于 `E:\tdx\PYPlugins`；2026-12-14 已接入为默认数据源。
 
 测试标的：`600519.SH`（历史深度另测 `000001.SZ`、`000002.SZ`）。仅读取，未写入项目数据库。
 
@@ -86,6 +111,10 @@
 | 2026-12-10 | 登记 | AKShare、Tushare、BaoStock 候选（评估中，未接入） |
 | 2026-12-11 | 验证 | 通达信 TQ：本机客户端 7.73 连通性通过（初始化 + 交易日历 + 600519.SH 日线读取）；尚未接入项目 |
 | 2026-12-11 | 实测 | TQ 能力摸底：日/周/月/分钟 K 线可取；无逐笔 tick；大单数据当前不可用；日线最早 1991-04-03，1m 约 4 个月 |
+| 2026-12-14 | 更正 | 通达信安装路径更正为 `E:\tdx`，TQ 插件目录 `E:\tdx\PYPlugins\user` |
+| 2026-12-14 | 启用 | 通达信 TQ 接入为默认行情数据源（`app/providers/tdx_tq.py`），各级别 K 线 + 分时（1m 还原）写入本地库；东财/同花顺不接入 |
+| 2026-12-12 | 登记 | fupan_sys 本地历史数据（14 条问题 + 1 条每日陈述）已迁入 `<data_dir>/fupan` |
+| 2026-12-12 | 变更 | 复盘记录改为纯文本存储：`<data_dir>/fupan/问题清单/` 与 `<data_dir>/fupan/每日陈述/YYYY/YYYY-MM.md`，`fupan.db` 已导出后删除 |
 | 2026-12-30 | 接入 | 实时板块通过 TQ 和本机板块文件只读同步用户自定义板块，未接入实时报价，未写入客户端或数据库。 |
 | 2026-12-30 | 更新 | 实时板块接入 TQ 快照、日线和交易日历，改为事件触发刷新目录。本机保存最后一份板块内容及独立顺序，缺失报价不填模拟值。 |
 | 2026-12-30 | 更新 | 实时板块启用 TQ 批量报价与同日涨跌停价。另评估同一客户端的 `get_zdt_data`，盘后实测状态全零，未采用。排序文件增加置顶与锁定状态。 |

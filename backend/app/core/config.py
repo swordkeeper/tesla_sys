@@ -1,8 +1,10 @@
 """应用配置（通过环境变量或 backend/.env 覆盖，前缀 TESLA_）。"""
 
+import os
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # 项目根目录（config.py 位于 backend/app/core/ 下）
@@ -30,8 +32,27 @@ class Settings(BaseSettings):
     # 通达信客户端安装目录，独立于行情总览的数据源。
     tdx_dir: Path | None = None
 
-    # 本地数据库根目录（DuckDB 元数据 + Parquet 数据湖），默认项目根目录下 data/
+    # 数据根目录：所有数据库/行情/交易日历/复盘文件都放在这里。
+    # 默认项目内 data/；正式使用时改为外部磁盘路径（backend/.env 里设 TESLA_DATA_DIR）。
     data_dir: Path = _PROJECT_ROOT / "data"
+
+    @field_validator("data_dir", mode="after")
+    @classmethod
+    def _normalize_data_dir(cls, value: Path) -> Path:
+        text = os.path.expandvars(str(value).strip().strip('"'))
+        return Path(text).expanduser().resolve()
+
+    # 通达信 TQ 插件目录（tqcenter.py 所在目录），TQ 为默认行情数据源
+    tq_user_dir: str = r"E:\tdx\PYPlugins\user"
+
+    # 默认同步的小范围股票池（库内还没有数据时使用）
+    focus_symbols: list[str] = [
+        "600519.SH",
+        "000001.SZ",
+        "300750.SZ",
+        "601318.SH",
+        "000858.SZ",
+    ]
 
 
 @lru_cache

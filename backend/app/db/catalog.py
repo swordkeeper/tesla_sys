@@ -12,9 +12,9 @@ from pathlib import Path
 import duckdb
 import pyarrow as pa
 
-from app.db.datasets import DATASETS
+from app.db.datasets import DATASET_DIRS, DATASETS, SYMBOL_DIR
 
-SCHEMA_VERSION = "3"
+SCHEMA_VERSION = "4"
 
 _DDL = [
     """
@@ -240,8 +240,8 @@ def _migrate(conn: duckdb.DuckDBPyConnection) -> None:
 
 
 def _dataset_has_files(lake_root: Path, name: str) -> bool:
-    directory = lake_root / name
-    return directory.is_dir() and any(directory.rglob("*.parquet"))
+    root = lake_root / SYMBOL_DIR
+    return root.is_dir() and any(root.glob(f"*/{DATASET_DIRS[name]}/*.parquet"))
 
 
 def _empty_table_name(name: str) -> str:
@@ -270,12 +270,14 @@ def refresh_views(conn: duckdb.DuckDBPyConnection, lake_root: Path) -> None:
             )
             continue
 
-        glob = (lake_root / spec.name / "**" / "*.parquet").as_posix()
+        glob = (
+            lake_root / SYMBOL_DIR / "*" / DATASET_DIRS[spec.name] / "*.parquet"
+        ).as_posix()
         glob = glob.replace("'", "''")
         columns = ", ".join(f'"{c}"' for c in spec.columns)
         conn.execute(
             f"CREATE OR REPLACE VIEW {spec.name} AS "
-            f"SELECT {columns} FROM read_parquet('{glob}', hive_partitioning = true)"
+            f"SELECT {columns} FROM read_parquet('{glob}')"
         )
 
 

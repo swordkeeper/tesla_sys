@@ -1,22 +1,40 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref } from 'vue'
 import { api, type StockSummary } from './api/client'
 import Icon from './Icon.vue'
 import StockBoard from './views/StockBoard.vue'
 import SectorBoard from './views/SectorBoard.vue'
+import TdxBoard from './views/TdxBoard.vue'
 import { tradingTime } from './views/market'
+import 'element-plus/es/components/message/style/css'
+
+const FupanBoard = defineAsyncComponent(() => import('./views/FupanBoard.vue'))
+const DataBoard = defineAsyncComponent(() => import('./views/DataBoard.vue'))
+type TdxKind = 'ball' | 'dragon' | 'flow'
+const embedRoutes: Record<string, TdxKind> = {
+  '/tdx/ball': 'ball',
+  '/tdx/dragon': 'dragon',
+  '/tdx/flow': 'flow',
+}
+const embedKind = embedRoutes[location.pathname.replace(/\/+$/, '')]
+const tdxKind = ref<TdxKind>(embedKind ?? 'ball')
 
 const stocks = ref<StockSummary[]>([])
 const loading = ref(false)
 const failed = ref(false)
 const updated = ref('')
-const pages = { overview: '行情总览', watchlist: '自选股', sectors: '实时板块' }
+const pages = {
+  overview: '行情总览', watchlist: '自选股', sectors: '实时板块',
+  notes: '复盘记录', data: '数据维护', tdx: '通达信关联',
+}
 type Page = keyof typeof pages
 function currentPage(): Page {
-  if (location.hash === '#sectors') return 'sectors'
-  return location.hash === '#watchlist' ? 'watchlist' : 'overview'
+  if (embedKind) return 'tdx'
+  const key = location.hash.slice(1) as Page
+  return Object.prototype.hasOwnProperty.call(pages, key) ? key : 'overview'
 }
 const page = ref<Page>(currentPage())
+const inMarket = computed(() => page.value === 'overview' || page.value === 'watchlist')
 const inSectors = computed(() => page.value === 'sectors')
 const sectorBoard = ref<InstanceType<typeof SectorBoard>>()
 const disconnected = computed(() => inSectors.value ? !!sectorBoard.value?.error : failed.value)
@@ -39,7 +57,7 @@ const time = (value: Date) => value.toLocaleTimeString('zh-CN', { hour12: false 
 let clock: number
 
 async function refresh() {
-  if (inSectors.value || loading.value) return
+  if (!inMarket.value || loading.value) return
   loading.value = true
   try {
     stocks.value = await api.listStocks()
@@ -59,7 +77,7 @@ function switchPage(next: Page) {
 
 function navigate() {
   page.value = currentPage()
-  if (inSectors.value) pause()
+  if (!inMarket.value) pause()
   else if (!updated.value) refresh()
   window.scrollTo(0, 0)
 }
@@ -105,7 +123,8 @@ function resetPlayback() {
 }
 
 onMounted(() => {
-  if (!inSectors.value) refresh()
+  if (embedKind) return
+  if (inMarket.value) refresh()
   window.addEventListener('hashchange', navigate)
   clock = window.setInterval(() => { now.value = new Date() }, 1000)
   narrow.addEventListener('change', resize)
@@ -119,7 +138,10 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="shell" :class="{ collapsed, sectors: inSectors }" @keydown.esc="narrow.matches && (collapsed = true)">
+  <main v-if="embedKind" class="embed-page">
+    <TdxBoard :kind="embedKind" />
+  </main>
+  <div v-else class="shell" :class="{ collapsed, 'no-playback': !inMarket }" @keydown.esc="narrow.matches && (collapsed = true)">
     <button v-if="!collapsed" class="scrim" aria-label="收起菜单" @click="collapsed = true"></button>
     <aside id="sidebar">
       <div class="brand">
@@ -140,11 +162,20 @@ onUnmounted(() => {
         <button :aria-current="inSectors ? 'page' : undefined" title="实时板块" @click="switchPage('sectors')">
           <Icon name="layers" /><span class="nav-text">实时板块</span>
         </button>
+        <button :aria-current="page === 'notes' ? 'page' : undefined" title="复盘记录" @click="switchPage('notes')">
+          <Icon name="calendar" /><span class="nav-text">复盘记录</span>
+        </button>
+        <button :aria-current="page === 'data' ? 'page' : undefined" title="数据维护" @click="switchPage('data')">
+          <Icon name="folder" /><span class="nav-text">数据维护</span>
+        </button>
+        <button :aria-current="page === 'tdx' ? 'page' : undefined" title="通达信关联" @click="switchPage('tdx')">
+          <Icon name="pulse" /><span class="nav-text">通达信关联</span>
+        </button>
         <button disabled title="数据分析（规划中）">
           <Icon name="analysis" /><span class="nav-text">数据分析</span>
         </button>
       </nav>
-      <div class="status" :class="{ failed: disconnected }">
+      <div v-if="inMarket || inSectors" class="status" :class="{ failed: disconnected }">
         <i></i><span class="nav-text">{{ disconnected ? '连接异常' : connected ? '系统在线' : '正在连接' }}</span>
         <small class="nav-text">v0.1.0</small>
       </div>
@@ -157,7 +188,7 @@ onUnmounted(() => {
           <Icon name="panel" :size="20" />
         </button>
         <h1>{{ pages[page] }}</h1>
-        <span class="badge">{{ inSectors ? '通达信' : '模拟行情' }}</span>
+        <span v-if="inMarket || inSectors" class="badge">{{ inSectors ? '通达信' : '模拟行情' }}</span>
         <span v-if="inSectors" class="sync-state" :class="{ offline: disconnected || sectorBoard?.unsaved }">
           <i></i>{{ sectorStatus }}
           <span v-if="connected">上次读取 {{ connected }}</span>
@@ -166,7 +197,7 @@ onUnmounted(() => {
           <Icon name="calendar" :size="17" /><span>{{ dateText }}</span>
           <time>{{ time(now) }}</time>
         </div>
-        <button v-if="!inSectors" class="icon-button" :disabled="loading"
+        <button v-if="inMarket" class="icon-button" :disabled="loading"
           :title="updated ? '刷新个股行情 · 上次更新 ' + updated : '刷新个股行情'" @click="refresh">
           <Icon name="refresh" :class="{ spinning: loading }" />
         </button>
@@ -177,16 +208,19 @@ onUnmounted(() => {
     </header>
 
     <main>
-      <div v-if="!inSectors && failed" role="alert">
+      <div v-if="inMarket && failed" role="alert">
         {{ updated ? '刷新失败，个股行情仍显示 ' + updated + ' 的数据' : '无法加载个股行情，请检查本地服务' }}
         <button :disabled="loading" @click="refresh">重试</button>
       </div>
       <SectorBoard v-if="inSectors" ref="sectorBoard" />
+      <FupanBoard v-else-if="page === 'notes'" class="management" />
+      <DataBoard v-else-if="page === 'data'" class="management" />
+      <TdxBoard v-else-if="page === 'tdx'" :kind="tdxKind" show-tabs @select-kind="tdxKind = $event" />
       <StockBoard v-else :stocks="stocks" :watch-only="page === 'watchlist'" :minute="minute" :loading="loading"
         @show-all="switchPage('overview')" />
     </main>
 
-    <footer v-if="!inSectors">
+    <footer v-if="inMarket">
       <div class="bar">
         <button class="play" :aria-label="playing ? '暂停' : '播放模拟分时'" :title="playing ? '暂停' : '播放模拟分时'" @click="togglePlay">
           <Icon :name="playing ? 'pause' : 'play'" filled :size="16" />
@@ -217,7 +251,27 @@ onUnmounted(() => {
   padding: 0 0 calc(var(--foot) + var(--gap)) var(--rail);
 }
 .scrim { display: none; }
-.shell.sectors { padding-bottom: var(--gap); }
+.shell.no-playback { padding-bottom: var(--gap); }
+.embed-page { margin: 0; padding: var(--gutter); }
+.shell, .embed-page { --text-3: var(--muted); }
+.management {
+  --text-2: var(--body);
+  --border: var(--line);
+  --border-strong: var(--grid);
+  --up-soft: rgba(212, 83, 94, .11);
+  --down-soft: rgba(18, 161, 121, .11);
+  gap: var(--gap);
+}
+.management :deep(.board-head h2) { font-size: 17px; }
+.management :deep(:is(.panel, .stat, .total, .input, .btn.ghost, .btn.alt, .chip:not(.on), .mini:not(:hover))) {
+  background: var(--surface);
+}
+.management :deep(:is(.panel-head, .s-item, .q-item, .job-log, .table th, .table tbody tr:hover)) {
+  background: var(--subtle);
+}
+.management :deep(:is(.q-item:hover, .chip.on)) { background: var(--soft); }
+.management :deep(:is(.btn.alt, .chip.on, .mini:not(:hover))) { color: var(--accent); }
+.management :deep(:is(.job-log, .table th)) { color: var(--body); }
 aside {
   position: fixed;
   z-index: 10;

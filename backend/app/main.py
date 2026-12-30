@@ -9,8 +9,9 @@
 
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api.router import api_router
@@ -43,6 +44,13 @@ def create_app() -> FastAPI:
     app.include_router(api_router, prefix=settings.api_prefix)
 
     if _FRONTEND_DIST.is_dir():
+        @app.get("/tdx/{page}", include_in_schema=False)
+        def tdx_embed_page(page: str) -> FileResponse:
+            """通达信外部链接入口：只加载对应主体页面，不带系统导航。"""
+            if page not in {"ball", "dragon", "flow"}:
+                raise HTTPException(status_code=404, detail="页面不存在")
+            return FileResponse(_FRONTEND_DIST / "index.html")
+
         # 路由已注册在前，静态挂载在最后，不会遮挡 /api/v1 与 /docs
         app.mount("/", StaticFiles(directory=_FRONTEND_DIST, html=True), name="frontend")
     else:
