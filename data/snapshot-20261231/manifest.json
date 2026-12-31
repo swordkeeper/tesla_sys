@@ -1,0 +1,650 @@
+{
+  "snapshot": "2026-12-31",
+  "layout": "market/by_symbol",
+  "datasets": [
+    {
+      "dataset": "bars_1d",
+      "symbols": 5582,
+      "rows": 16566508,
+      "files": 836393,
+      "start": "2000-01-04T00:00:00",
+      "end": "2026-12-14T00:00:00"
+    },
+    {
+      "dataset": "bars_1m",
+      "symbols": 5582,
+      "rows": 5356560,
+      "files": 22319,
+      "start": "2026-12-08T09:31:00",
+      "end": "2026-12-11T15:00:00"
+    },
+    {
+      "dataset": "bars_1mo",
+      "symbols": 5582,
+      "rows": 836393,
+      "files": 73018,
+      "start": "2000-01-27T00:00:00",
+      "end": "2026-12-14T00:00:00"
+    },
+    {
+      "dataset": "bars_1w",
+      "symbols": 5582,
+      "rows": 3508909,
+      "files": 73012,
+      "start": "2000-01-06T00:00:00",
+      "end": "2026-12-14T00:00:00"
+    },
+    {
+      "dataset": "bars_30m",
+      "symbols": 5582,
+      "rows": 178552,
+      "files": 22319,
+      "start": "2026-12-08T10:00:00",
+      "end": "2026-12-11T15:00:00"
+    },
+    {
+      "dataset": "bars_5m",
+      "symbols": 5582,
+      "rows": 1071312,
+      "files": 22319,
+      "start": "2026-12-08T09:35:00",
+      "end": "2026-12-11T15:00:00"
+    },
+    {
+      "dataset": "ticks",
+      "symbols": 5582,
+      "rows": 5356560,
+      "files": 22319,
+      "start": "2026-12-08T09:31:00",
+      "end": "2026-12-11T15:00:00"
+    }
+  ],
+  "files": [
+    {
+      "path": "market/by_symbol/000001.SZ-000429.SZ.tar.xz",
+      "symbols": 84,
+      "files": 31597,
+      "bytes": 139589071,
+      "packed": 34591556,
+      "sha256": "199bcdf5b7b350815f6b6570330c87f8cfb19739f2c6302da4eda5e45cf435b4"
+    },
+    {
+      "path": "market/by_symbol/000430.SZ-000610.SZ.tar.xz",
+      "symbols": 84,
+      "files": 32232,
+      "bytes": 141914662,
+      "packed": 35023500,
+      "sha256": "cee441b88f0a562b205e9754bc5c19aaa6c6d37c6043438c77efbae69fb01397"
+    },
+    {
+      "path": "market/by_symbol/000612.SZ-000751.SZ.tar.xz",
+      "symbols": 84,
+      "files": 31873,
+      "bytes": 140379635,
+      "packed": 34595776,
+      "sha256": "22f368ff26d54b7c0e613491e48623440cc640285a8a60a3f45de5ec450c751f"
+    },
+    {
+      "path": "market/by_symbol/000752.SZ-000890.SZ.tar.xz",
+      "symbols": 84,
+      "files": 32334,
+      "bytes": 142644874,
+      "packed": 35279280,
+      "sha256": "20b9a73c068a1626168d84ad886b378ab938e1b2c7a0f82e3d2570818935daaf"
+    },
+    {
+      "path": "market/by_symbol/000892.SZ-001210.SZ.tar.xz",
+      "symbols": 84,
+      "files": 29774,
+      "bytes": 131785162,
+      "packed": 32537680,
+      "sha256": "dbc5b54a662520981051c8d0113cae5ad993cb9bc230e8db05aec4a76d3820db"
+    },
+    {
+      "path": "market/by_symbol/001211.SZ-001359.SZ.tar.xz",
+      "symbols": 84,
+      "files": 5889,
+      "bytes": 27824390,
+      "packed": 6429032,
+      "sha256": "939745b73ecf179f7729bbc43a725e2b825e93c24eeff65b89583d1bb800dc0d"
+    },
+    {
+      "path": "market/by_symbol/001360.SZ-002057.SZ.tar.xz",
+      "symbols": 84,
+      "files": 20365,
+      "bytes": 91180429,
+      "packed": 22553096,
+      "sha256": "0fce790c879caff72b4f3a39a2c613524400b808141ff1563613cf90b65d0226"
+    },
+    {
+      "path": "market/by_symbol/002058.SZ-002149.SZ.tar.xz",
+      "symbols": 84,
+      "files": 24564,
+      "bytes": 109319801,
+      "packed": 27231020,
+      "sha256": "7c4198cd4570608c053b27cdc520c5789967fe8f664f19fee0a39dfbb2477e9c"
+    },
+    {
+      "path": "market/by_symbol/002150.SZ-002235.SZ.tar.xz",
+      "symbols": 84,
+      "files": 23581,
+      "bytes": 105269235,
+      "packed": 26232112,
+      "sha256": "b7a659ef3dbd31a03fcf657541a375e71207d418cdbbe50a3b67b5dcc03de141"
+    },
+    {
+      "path": "market/by_symbol/002236.SZ-002324.SZ.tar.xz",
+      "symbols": 84,
+      "files": 22057,
+      "bytes": 98574931,
+      "packed": 24534808,
+      "sha256": "c4335522de2e76389694bcf3cf81a7987d486c2bf26b496c6815567aa4ef1e69"
+    },
+    {
+      "path": "market/by_symbol/002326.SZ-002413.SZ.tar.xz",
+      "symbols": 84,
+      "files": 20915,
+      "bytes": 93585168,
+      "packed": 23250200,
+      "sha256": "49cfae6c2030f980b82f9cfc3744ff6007e7d0c2264590da4ef55b9de8be3ddd"
+    },
+    {
+      "path": "market/by_symbol/002414.SZ-002511.SZ.tar.xz",
+      "symbols": 84,
+      "files": 20495,
+      "bytes": 91580620,
+      "packed": 22653736,
+      "sha256": "8a4ff28bec936db43e3220b7ad7f5edc4a25ac91979032402a86f97a9458e7f8"
+    },
+    {
+      "path": "market/by_symbol/002512.SZ-002596.SZ.tar.xz",
+      "symbols": 84,
+      "files": 19728,
+      "bytes": 88075809,
+      "packed": 21836416,
+      "sha256": "e6dd9d43a58cf531469720ddd556b37877bf000906e855fade8b04fea604b339"
+    },
+    {
+      "path": "market/by_symbol/002597.SZ-002688.SZ.tar.xz",
+      "symbols": 84,
+      "files": 18716,
+      "bytes": 83686919,
+      "packed": 20672712,
+      "sha256": "d78640d5306aa2861b9c9329d1b5461bf1a8c124c7de174614d30f652e9f42f7"
+    },
+    {
+      "path": "market/by_symbol/002689.SZ-002789.SZ.tar.xz",
+      "symbols": 84,
+      "files": 15771,
+      "bytes": 71104304,
+      "packed": 16547012,
+      "sha256": "7a9c7a51ca33cddbf22801a40718366815592a591e3978b6623da0367bfbaf71"
+    },
+    {
+      "path": "market/by_symbol/002790.SZ-002881.SZ.tar.xz",
+      "symbols": 84,
+      "files": 13211,
+      "bytes": 60252120,
+      "packed": 13771644,
+      "sha256": "1f163f3b6fd02b544b9c9aaa7e8d27769586576d309707139fb49abc83b57313"
+    },
+    {
+      "path": "market/by_symbol/002882.SZ-002975.SZ.tar.xz",
+      "symbols": 84,
+      "files": 11457,
+      "bytes": 52574729,
+      "packed": 12017444,
+      "sha256": "4709c9654d20f165d228faaa0ffbcfe6eb8304a867f315b03cf6b0dac8822d8a"
+    },
+    {
+      "path": "market/by_symbol/002976.SZ-300019.SZ.tar.xz",
+      "symbols": 84,
+      "files": 11713,
+      "bytes": 53567611,
+      "packed": 12680840,
+      "sha256": "3a0773f5fb101b4238897bd4144ecba02c1242fd1315b77c59d41b7cb9b3bf72"
+    },
+    {
+      "path": "market/by_symbol/300020.SZ-300113.SZ.tar.xz",
+      "symbols": 84,
+      "files": 20790,
+      "bytes": 93093785,
+      "packed": 23033516,
+      "sha256": "7b06cdcb89d38468d6fbc090ba2caaf9e88001d8918b2d8417ff73c7b42063e4"
+    },
+    {
+      "path": "market/by_symbol/300115.SZ-300204.SZ.tar.xz",
+      "symbols": 84,
+      "files": 19888,
+      "bytes": 89023468,
+      "packed": 21986656,
+      "sha256": "44fa4fc85b56d9ca54b84bf194742d9fbe37b41dd674de96bb2395c2b59b7b58"
+    },
+    {
+      "path": "market/by_symbol/300205.SZ-300294.SZ.tar.xz",
+      "symbols": 84,
+      "files": 19219,
+      "bytes": 86221206,
+      "packed": 21234976,
+      "sha256": "878557f71a77dd4cdc487bfeee270f826c590ffc4d3637983267a5f64c93d740"
+    },
+    {
+      "path": "market/by_symbol/300295.SZ-300393.SZ.tar.xz",
+      "symbols": 84,
+      "files": 17507,
+      "bytes": 78968671,
+      "packed": 19043628,
+      "sha256": "6b4084e32e62be627c2003391444d1114dca8a5fa9072564733ecd8bf6e1a07c"
+    },
+    {
+      "path": "market/by_symbol/300394.SZ-300478.SZ.tar.xz",
+      "symbols": 84,
+      "files": 15043,
+      "bytes": 68404196,
+      "packed": 15587808,
+      "sha256": "87fd6fc040a3a8d85a3f0d32d015b4ed362d0e54f239cf2b6f4a44a8fd07f6c2"
+    },
+    {
+      "path": "market/by_symbol/300479.SZ-300566.SZ.tar.xz",
+      "symbols": 84,
+      "files": 13802,
+      "bytes": 63106438,
+      "packed": 14389916,
+      "sha256": "ee365d757d80dd4a7f7b2d883edf9802f3f296a69132a48617a17fd43e0404e0"
+    },
+    {
+      "path": "market/by_symbol/300567.SZ-300653.SZ.tar.xz",
+      "symbols": 84,
+      "files": 12877,
+      "bytes": 59128700,
+      "packed": 13498624,
+      "sha256": "e1ca49278adaa8a21789b6d72713f3e1f2722790e89ace686e91aed0e453e48c"
+    },
+    {
+      "path": "market/by_symbol/300654.SZ-300741.SZ.tar.xz",
+      "symbols": 84,
+      "files": 12346,
+      "bytes": 56815884,
+      "packed": 12918624,
+      "sha256": "cfa6c9258520a3a46e4b37545e4a1ca8829bc758181790f911b98930fa2fd9d2"
+    },
+    {
+      "path": "market/by_symbol/300743.SZ-300831.SZ.tar.xz",
+      "symbols": 84,
+      "files": 10032,
+      "bytes": 46621040,
+      "packed": 10624480,
+      "sha256": "c8a9533fd670e3e19c93682f3b225ff9b93b931311e13b572a433826676b4d99"
+    },
+    {
+      "path": "market/by_symbol/300832.SZ-300917.SZ.tar.xz",
+      "symbols": 84,
+      "files": 8854,
+      "bytes": 41250942,
+      "packed": 9408940,
+      "sha256": "b94e039f82cc6d40978beecd1c770368ad9fcc18972099dc94a79cde03b9418b"
+    },
+    {
+      "path": "market/by_symbol/300918.SZ-301006.SZ.tar.xz",
+      "symbols": 84,
+      "files": 8231,
+      "bytes": 38501337,
+      "packed": 8865304,
+      "sha256": "1ea7631e8adbda07df3345775bb07d93de2d41f6f88fc3cccebf6dbbd6793510"
+    },
+    {
+      "path": "market/by_symbol/301007.SZ-301098.SZ.tar.xz",
+      "symbols": 84,
+      "files": 7766,
+      "bytes": 36336092,
+      "packed": 8301320,
+      "sha256": "ef88f43b3d68ea7add930ab6adf449c0edaf3780397620a9ef7df3302355e1f6"
+    },
+    {
+      "path": "market/by_symbol/301099.SZ-301199.SZ.tar.xz",
+      "symbols": 84,
+      "files": 7046,
+      "bytes": 33178737,
+      "packed": 7664536,
+      "sha256": "4235a90d9ddd074ac74c403c7ed87f2e1f3ab2e2052a9a6c73bb36322e021a57"
+    },
+    {
+      "path": "market/by_symbol/301200.SZ-301302.SZ.tar.xz",
+      "symbols": 84,
+      "files": 6527,
+      "bytes": 30953651,
+      "packed": 7175444,
+      "sha256": "a7f43c0d9a44327f3cc9ddcb5252d8417dc1dd8dc6c0e77abfd832c4d5c38a7d"
+    },
+    {
+      "path": "market/by_symbol/301303.SZ-301429.SZ.tar.xz",
+      "symbols": 84,
+      "files": 6043,
+      "bytes": 28964442,
+      "packed": 6713508,
+      "sha256": "15b39db4c2365523c392f20f974a8992643ba1e95245f80f52b812c81acd3f83"
+    },
+    {
+      "path": "market/by_symbol/301439.SZ-301601.SZ.tar.xz",
+      "symbols": 84,
+      "files": 4584,
+      "bytes": 22316727,
+      "packed": 5217496,
+      "sha256": "39167b37e3079678f9e4c23941d32d0ec86057104c9abf3e83fd7ce376e5c1ca"
+    },
+    {
+      "path": "market/by_symbol/301602.SZ-600051.SH.tar.xz",
+      "symbols": 84,
+      "files": 13923,
+      "bytes": 62624654,
+      "packed": 15392360,
+      "sha256": "0fcd837edc167884a3c141df437772401fbeb5cfbfe38508d904b8a7d075acd4"
+    },
+    {
+      "path": "market/by_symbol/600052.SH-600161.SH.tar.xz",
+      "symbols": 84,
+      "files": 32598,
+      "bytes": 144222594,
+      "packed": 35844972,
+      "sha256": "030f3e1f823b89f0ee9517501407441335d5c9d663b201673280f2c1a7cdabd6"
+    },
+    {
+      "path": "market/by_symbol/600162.SH-600272.SH.tar.xz",
+      "symbols": 84,
+      "files": 32287,
+      "bytes": 142420371,
+      "packed": 35211448,
+      "sha256": "4b9d77b9aa59b0ed646b10e70ee87d454da2bd127e7ac72c68f062855077df9b"
+    },
+    {
+      "path": "market/by_symbol/600273.SH-600382.SH.tar.xz",
+      "symbols": 84,
+      "files": 31201,
+      "bytes": 137966727,
+      "packed": 34297156,
+      "sha256": "71c5c509a2cfbd76e905c713749e8c8a9f4e7de66da4e323381ac648842a573f"
+    },
+    {
+      "path": "market/by_symbol/600383.SH-600512.SH.tar.xz",
+      "symbols": 84,
+      "files": 29487,
+      "bytes": 130791754,
+      "packed": 32535344,
+      "sha256": "1ca2adbf7d13006ff25c38585a0bef94680a9df709c7b47534e3163a3a50c86b"
+    },
+    {
+      "path": "market/by_symbol/600513.SH-600613.SH.tar.xz",
+      "symbols": 84,
+      "files": 30185,
+      "bytes": 133780055,
+      "packed": 33092840,
+      "sha256": "881ee0eb3809455ddd95a33872e9db5cea7fe373c2e252915f4c131230998cf4"
+    },
+    {
+      "path": "market/by_symbol/600615.SH-600721.SH.tar.xz",
+      "symbols": 84,
+      "files": 32521,
+      "bytes": 143495763,
+      "packed": 35570860,
+      "sha256": "60c10c205866de460a30096063232af3c00a1413002fe0088bdbad2b06ef9a8e"
+    },
+    {
+      "path": "market/by_symbol/600722.SH-600820.SH.tar.xz",
+      "symbols": 84,
+      "files": 32429,
+      "bytes": 142972410,
+      "packed": 35286504,
+      "sha256": "ea7d78ef63055dc80db079d959fc63bc670551628d58dffb4e9add4bdf94a8f6"
+    },
+    {
+      "path": "market/by_symbol/600821.SH-600938.SH.tar.xz",
+      "symbols": 84,
+      "files": 27311,
+      "bytes": 120890653,
+      "packed": 29819392,
+      "sha256": "26b70d2afe0a3f3a7e721924df3e43357922e27a24364f644535611ea507f0d9"
+    },
+    {
+      "path": "market/by_symbol/600939.SH-601112.SH.tar.xz",
+      "symbols": 84,
+      "files": 19483,
+      "bytes": 86767133,
+      "packed": 21323644,
+      "sha256": "8c407a2ca6535c7048fb1cca0938f8ad415fcbe020cda0833fa53993926320a0"
+    },
+    {
+      "path": "market/by_symbol/601113.SH-601601.SH.tar.xz",
+      "symbols": 84,
+      "files": 16680,
+      "bytes": 74459859,
+      "packed": 18096488,
+      "sha256": "bc9a59155f753b8ee12efb8c0056b0cb77e7f277d910c8c68ec17ec01b15756c"
+    },
+    {
+      "path": "market/by_symbol/601606.SH-601966.SH.tar.xz",
+      "symbols": 84,
+      "files": 16961,
+      "bytes": 75839637,
+      "packed": 18525576,
+      "sha256": "ab841a7a70bdf59ffe0b9263ea41f1f73b577df0ca518f4c7a6a3f2d9a4a6ef8"
+    },
+    {
+      "path": "market/by_symbol/601968.SH-603080.SH.tar.xz",
+      "symbols": 84,
+      "files": 13184,
+      "bytes": 59667133,
+      "packed": 13971700,
+      "sha256": "b1f355d94059b883ace254de75db52be778fafa01740769277a0070bce0504e6"
+    },
+    {
+      "path": "market/by_symbol/603081.SH-603186.SH.tar.xz",
+      "symbols": 84,
+      "files": 10884,
+      "bytes": 49872665,
+      "packed": 11692756,
+      "sha256": "9b48ef78c8ae9bdfa14d83f96b40ae44344fdca7a4fa38ecfbde46fc3b8cc7fe"
+    },
+    {
+      "path": "market/by_symbol/603187.SH-603293.SH.tar.xz",
+      "symbols": 84,
+      "files": 9347,
+      "bytes": 43173342,
+      "packed": 10043428,
+      "sha256": "022c2c2095ac8ee5beeb2a7be25d15589db9eee13236939b30899bcf73b78eb2"
+    },
+    {
+      "path": "market/by_symbol/603296.SH-603399.SH.tar.xz",
+      "symbols": 84,
+      "files": 11269,
+      "bytes": 51536234,
+      "packed": 12009480,
+      "sha256": "bc1c2bd802d94e784735e48077fb93fd87fe9ca827e009ea945116d3027c4075"
+    },
+    {
+      "path": "market/by_symbol/603400.SH-603615.SH.tar.xz",
+      "symbols": 84,
+      "files": 11598,
+      "bytes": 53076349,
+      "packed": 12256400,
+      "sha256": "1f79ee4407455e3bc7d967083ed699cc8d3c2eca8765f9c0cb6bfe2e7477f22a"
+    },
+    {
+      "path": "market/by_symbol/603616.SH-603777.SH.tar.xz",
+      "symbols": 84,
+      "files": 12822,
+      "bytes": 58601077,
+      "packed": 13584696,
+      "sha256": "d991756063e6a28e55c944ed4c69b927dc4e30bc83ecfae2392c6349b1e60d8b"
+    },
+    {
+      "path": "market/by_symbol/603778.SH-603927.SH.tar.xz",
+      "symbols": 84,
+      "files": 13045,
+      "bytes": 59278106,
+      "packed": 13631796,
+      "sha256": "f9b08ad0d763216a0381d3171756ae7be2f586d9f5081aaf746f373ecc74d5ae"
+    },
+    {
+      "path": "market/by_symbol/603928.SH-605155.SH.tar.xz",
+      "symbols": 84,
+      "files": 10642,
+      "bytes": 48852503,
+      "packed": 11318960,
+      "sha256": "659252b0178293145435106c52e11f5d651fd4cd47d25349f2b4527f14e285ab"
+    },
+    {
+      "path": "market/by_symbol/605158.SH-688016.SH.tar.xz",
+      "symbols": 84,
+      "files": 8715,
+      "bytes": 40421158,
+      "packed": 9285388,
+      "sha256": "9df5a9744d2eb44295fd0dd834f52bfc9ed62050a8bbf8945589c555b985485d"
+    },
+    {
+      "path": "market/by_symbol/688017.SH-688112.SH.tar.xz",
+      "symbols": 84,
+      "files": 8658,
+      "bytes": 40666061,
+      "packed": 9177732,
+      "sha256": "40ca0376df886abbc25b32fd8d63eb9efb2aed2c8a98191954d077e0290d2881"
+    },
+    {
+      "path": "market/by_symbol/688113.SH-688209.SH.tar.xz",
+      "symbols": 84,
+      "files": 8201,
+      "bytes": 38579567,
+      "packed": 8783692,
+      "sha256": "45311be7933657652b70f956990ec815d9dd4c9d28e5843f3a743a3a27f5e618"
+    },
+    {
+      "path": "market/by_symbol/688210.SH-688309.SH.tar.xz",
+      "symbols": 84,
+      "files": 7789,
+      "bytes": 36697864,
+      "packed": 8363352,
+      "sha256": "58f51715adfe69ebf96f9579b8e814e3f4a19a89bd165898bd2c5e56985f131e"
+    },
+    {
+      "path": "market/by_symbol/688310.SH-688410.SH.tar.xz",
+      "symbols": 84,
+      "files": 7967,
+      "bytes": 37542457,
+      "packed": 8554296,
+      "sha256": "061f2f4282f9a51b9f0cbc39d0761cc812b60d57c71e9346c077304f40252146"
+    },
+    {
+      "path": "market/by_symbol/688411.SH-688562.SH.tar.xz",
+      "symbols": 84,
+      "files": 7053,
+      "bytes": 33336554,
+      "packed": 7658400,
+      "sha256": "c7f6fbfe489f14a01d05739e75088dc300ea6efbcb129d2c3a804b75ff93ae34"
+    },
+    {
+      "path": "market/by_symbol/688563.SH-688669.SH.tar.xz",
+      "symbols": 84,
+      "files": 7328,
+      "bytes": 34585854,
+      "packed": 7905840,
+      "sha256": "d32e118edda8d3257aeee238dda6f7a8454c2ffe339fb853db823f75d74e33cf"
+    },
+    {
+      "path": "market/by_symbol/688670.SH-688811.SH.tar.xz",
+      "symbols": 84,
+      "files": 5903,
+      "bytes": 28358342,
+      "packed": 6519264,
+      "sha256": "9280035684722c7dc29a268da0c088f26bcc1d51f30f2b2057a8199afd249796"
+    },
+    {
+      "path": "market/by_symbol/688813.SH-920091.BJ.tar.xz",
+      "symbols": 84,
+      "files": 4173,
+      "bytes": 19664915,
+      "packed": 4448940,
+      "sha256": "95294590ef0b96791c81a8eb7242bcd142a55914af6939ca1ad3e0813d0fe68b"
+    },
+    {
+      "path": "market/by_symbol/920092.BJ-920223.BJ.tar.xz",
+      "symbols": 84,
+      "files": 4265,
+      "bytes": 19893520,
+      "packed": 4445488,
+      "sha256": "6712ca00682a9629b105a4e7bc263810daf59b94d55d2b50524e91e874db17c7"
+    },
+    {
+      "path": "market/by_symbol/920225.BJ-920504.BJ.tar.xz",
+      "symbols": 84,
+      "files": 6556,
+      "bytes": 29644312,
+      "packed": 6476824,
+      "sha256": "03a8347215e68767cb22e63fa17b5865d3a7e204be783ba983ba18ab0141eb65"
+    },
+    {
+      "path": "market/by_symbol/920505.BJ-920837.BJ.tar.xz",
+      "symbols": 84,
+      "files": 7136,
+      "bytes": 32234733,
+      "packed": 7048768,
+      "sha256": "160c27f9e7f9febed7ae0c94da221b5dc43c4b81e384b0f25f45d6659d5d742f"
+    },
+    {
+      "path": "market/by_symbol/920839.BJ-920992.BJ.tar.xz",
+      "symbols": 38,
+      "files": 3271,
+      "bytes": 14771046,
+      "packed": 3248532,
+      "sha256": "3d390c0a3628313204853d6f209d1a86fb1ad4d7515f88aeed503427cc68636d"
+    },
+    {
+      "path": "catalog.duckdb",
+      "bytes": 11808768,
+      "sha256": "27f07644036a03232ce2a90235712b53bd8e8eb4688bfd8c626696963d880830"
+    },
+    {
+      "path": "calendar/market_calendar.parquet",
+      "bytes": 104419,
+      "sha256": "8db843b7ad68c764a23858d4e666de10cd82a82adb757710ae40ea5662acf6b5"
+    },
+    {
+      "path": "calendar/symbols/000001.SZ.parquet",
+      "bytes": 28572,
+      "sha256": "078e5009570c7d2e5405d622069bbd5a26ac3f84b872591ed8dad9b01ef5e89c"
+    },
+    {
+      "path": "calendar/symbols/000858.SZ.parquet",
+      "bytes": 28486,
+      "sha256": "cea958d34367bafdd18f57e20a21cda4a853f884504e651c61e41a3c06ab45a9"
+    },
+    {
+      "path": "calendar/symbols/300750.SZ.parquet",
+      "bytes": 9960,
+      "sha256": "00d9065c86b4b458cf7a8bd9d21a7b61e78c7a51e222f74e4b3aa572e8619a8f"
+    },
+    {
+      "path": "calendar/symbols/600519.SH.parquet",
+      "bytes": 26774,
+      "sha256": "2d2ec963e5e9caae66d0dcb815e7bd40514c77d3d82f7d04afdac559cd4b33e0"
+    },
+    {
+      "path": "calendar/symbols/601318.SH.parquet",
+      "bytes": 21391,
+      "sha256": "d6184a7445ed6caa4d38ff2673454e38ef609f343d7e08c2eaff98b809407634"
+    },
+    {
+      "path": "calendar/symbols/_index.parquet",
+      "bytes": 3572,
+      "sha256": "b84e2f483bd70ed646aa49047146cd3092aea2462d96592028806f1c6d7a76c5"
+    },
+    {
+      "path": "calendar/symbols/symbol_states.parquet",
+      "bytes": 2146,
+      "sha256": "1a1fe228066526ac8ee89474a33d74f7755f35bb38a65f3d8c8f449066c70a91"
+    },
+    {
+      "path": "market/_status/days.parquet",
+      "bytes": 2686,
+      "sha256": "733ba712c71cde3c1671bde58e69051bd5d46a159dc2ca1f8b71947029c06260"
+    }
+  ]
+}

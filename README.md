@@ -38,6 +38,22 @@ npm.cmd ci --prefix frontend
 
 已有 `tesla` 环境时，跳过环境创建，可用 `conda run -n tesla python -m pip install -r backend/requirements.txt` 补齐 Python 依赖。启动脚本在 `E:\anaconda3`、`%USERPROFILE%\miniconda3` 和 `%USERPROFILE%\anaconda3` 下查找 `envs\tesla\python.exe`。日常查看板块无需初始化数据库。
 
+## 还原历史行情
+
+[2026-12-31 快照](data/snapshot-20261231/manifest.json)包含 5,582 个标的的已有行情、交易日历、目录库和采集状态。日线截至 2026-12-14，分钟线和分笔覆盖 2026-12-08 至 2026-12-11，部分交易日数据不全。压缩包按证券代码分组，共 67 份。个人复盘、板块名单、标签和本机配置均不在快照中。
+
+在仓库根目录使用 Python 3.11 的 `tesla` 环境。只校验时执行第一条 Python 命令，需要还原时直接执行第二条，目标目录必须为空或尚未创建。
+
+```powershell
+conda activate tesla
+Push-Location backend
+python -m app.tasks.restore_snapshot
+python -m app.tasks.restore_snapshot E:/tesla_restored
+Pop-Location
+```
+
+还原时会先核对 SHA-256，再解压按证券存储的行情并更新目录库视图。需要同时生成按日副本时，在还原命令末尾加 `--by-date`，会额外写入约 2,100 万个文件。确认还原成功后，可将 `TESLA_DATA_DIR` 指向新目录。实时行情继续从通达信读取。
+
 ## 验证与开发
 
 本地服务运行后可打开[健康检查](http://127.0.0.1:8000/api/v1/health)和[接口文档](http://127.0.0.1:8000/docs)。健康检查中的 `provider` 只对应保留的旧接口 `/api/v1/stocks`。行情总览使用[指数接口](http://127.0.0.1:8000/api/v1/indices)和[个股样本接口](http://127.0.0.1:8000/api/v1/indices/stocks)，与实时板块共用行情来源。板块名单同步状态和行情时间分别显示。

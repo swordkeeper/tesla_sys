@@ -170,3 +170,4 @@
 | 2026-12-31 | 调整 | 桌面会话异常后暂停自动重连 30 秒，竞价期间增强行情补查至少间隔 30 秒，09:30 后至少间隔 60 秒。盘中遇到 SDK 只返回昨日分钟线时，优先以[同日文件和会话采样](../backend/app/providers/tdx_local_quotes.py)补图。未采到的时段保留空白。 |
 | 2026-12-31 | 核验及接入 | 查阅官方 [get_market_data](https://help.tdx.com.cn/quant/docs/markdown/mindoc-1ctuhthaq5qmg/mindoc-1h10g60jt68sc.html) 和 [refresh_kline](https://help.tdx.com.cn/quant/docs/markdown/ctx.stock.md/mindoc-1h10fh9m6recg.html) 说明。本机盘中分钟线仅至上个交易日收盘。整批沪深北板块行情复用已有走势，不强制下载。项目数据目录的 `tdx_chart_samples.jsonl` 保存当日实收快照和时间，重启恢复，跨日清理。 |
 | 2026-12-31 | 核验及接入 | 经本机对照，接入[通达信 A 股行情缓存刷新](https://help.tdx.com.cn/quant/docs/markdown/ctx.stock.md/mindoc-1h10f9145us1g.html)。自动更新最多每 30 秒一次，手动可提前，更新完成后 5 秒内复用。一次实测约 4.15 秒，1,094 个标的中 963 个快照有变化，客户端每轮都可能显示进度条。上证桌面快照按 `999999.SH` 读取，对外仍为 `000001.SH`。 |
+| 2026-12-31 | 归档 | 从已有本地行情库和交易日历生成[历史行情快照](../data/snapshot-20261231/manifest.json)，保留按证券存储的原始 Parquet、目录库和采集状态。按日副本可用[恢复工具](../backend/app/tasks/restore_snapshot.py)重建。保留原数据来源和许可条件，未引入新的外部数据源。 |
