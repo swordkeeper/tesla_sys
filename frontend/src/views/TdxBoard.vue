@@ -22,8 +22,10 @@ const liveCode = ref('')
 const liveName = ref('')
 const liveAvailable = ref(false)
 let pollTimer: number | undefined
-let curveTimer: number | undefined
 let orderTimer: number | undefined
+let polling = false
+const ready = ref(false)
+const loadingCode = ref('')
 
 const isPlaceholder = (value: string) => !value || value === 'xxxxxx' || value === 'STOCKNAME'
 
@@ -108,14 +110,19 @@ const detailRows = computed(() => {
 })
 
 async function loadIntraday(code: string) {
+  if (document.hidden || props.kind !== 'ball' || (code && loadingCode.value === code)) return
+  loadingCode.value = code
   if (!code) {
     intraday.value = null
     return
   }
   try {
-    intraday.value = await api.tdxIntraday(code)
+    const data = await api.tdxIntraday(code)
+    if (shownCode.value === code) intraday.value = data
   } catch {
-    intraday.value = null
+    if (shownCode.value === code) intraday.value = null
+  } finally {
+    if (loadingCode.value === code) loadingCode.value = ''
   }
 }
 
@@ -160,6 +167,8 @@ function parseTdxArgs() {
 // 通达信切换股票时不会主动通知页面，改为轮询本地后端，
 // 由后端读取通达信窗口标题里的当前品种，页面原地更新、不重载。
 async function pollCurrent() {
+  if (document.hidden || polling) return
+  polling = true
   try {
     const data = await api.tdxCurrent()
     liveAvailable.value = Boolean(data.available)
@@ -169,7 +178,15 @@ async function pollCurrent() {
     liveAvailable.value = false
     liveCode.value = ''
     liveName.value = ''
+  } finally {
+    polling = false
+    ready.value = !document.hidden
   }
+}
+
+function visibilityChanged() {
+  if (document.hidden) ready.value = false
+  else void pollCurrent()
 }
 
 onMounted(() => {
@@ -177,24 +194,25 @@ onMounted(() => {
   // 通达信若只改地址片段，这里也能原地更新，不必等整页刷新
   window.addEventListener('hashchange', parseTdxArgs)
   window.addEventListener('popstate', parseTdxArgs)
+  document.addEventListener('visibilitychange', visibilityChanged)
   void pollCurrent()
   // 当前股票：每秒扫描一次
   pollTimer = window.setInterval(() => void pollCurrent(), 1000)
-  // 分时曲线：每 20 秒刷新一次
-  curveTimer = window.setInterval(() => {
-    if (props.kind === 'ball') void loadIntraday(shownCode.value)
-  }, 20_000)
   // 大红球大单：每 3 秒刷新一次（圆圈与明细表同源，一起更新）
   orderTimer = window.setInterval(() => {
-    if (props.kind === 'ball') void loadBigOrders(shownCode.value)
+    if (ready.value && !document.hidden && props.kind === 'ball') void loadBigOrders(shownCode.value)
   }, 3_000)
-  // 切换股票时：市值只取一次，同时刷新分时与大单
+  // 只在切股或首次进入大红球时查询分时，同一股票通过按钮手动刷新。
   watch(
-    shownCode,
-    (code) => {
-      activeSegment.value = 0
-      void loadMeta(code)
-      void loadIntraday(code)
+    [shownCode, () => props.kind, ready],
+    ([code, kind, visible]) => {
+      if (!visible || document.hidden) return
+      if (stockMeta.value?.code !== code) {
+        activeSegment.value = 0
+        void loadMeta(code)
+      }
+      if (kind !== 'ball') return
+      if (intraday.value?.code !== code) void loadIntraday(code)
       void loadBigOrders(code)
     },
     { immediate: true },
@@ -203,13 +221,12 @@ onMounted(() => {
 
 onUnmounted(() => {
   if (pollTimer !== undefined) window.clearInterval(pollTimer)
-  if (curveTimer !== undefined) window.clearInterval(curveTimer)
   if (orderTimer !== undefined) window.clearInterval(orderTimer)
   pollTimer = undefined
-  curveTimer = undefined
   orderTimer = undefined
   window.removeEventListener('hashchange', parseTdxArgs)
   window.removeEventListener('popstate', parseTdxArgs)
+  document.removeEventListener('visibilitychange', visibilityChanged)
 })
 </script>
 
@@ -264,6 +281,9 @@ onUnmounted(() => {
           :class="{ active: sideMode === item.value }"
           @click="sideMode = item.value"
         >{{ item.label }}</button>
+        <button class="money-chip" :disabled="!shownCode || !!loadingCode" @click="loadIntraday(shownCode)">
+          {{ loadingCode ? '刷新中…' : '刷新分时' }}
+        </button>
         <span class="money-sum">
           <span class="sum-item buy">主买 {{ bigOrders?.mainbuy || '—' }}</span>
           <span class="sum-item sell">主卖 {{ bigOrders?.mainsell || '—' }}</span>

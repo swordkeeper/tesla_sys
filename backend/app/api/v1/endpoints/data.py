@@ -12,8 +12,8 @@ _service = MarketSyncService()
 
 
 @router.get("/status", response_model=DataStatus, summary="数据维护概览")
-def status() -> dict:
-    return _service.status()
+def status(probe: bool = False) -> dict:
+    return _service.status(check_source=probe)
 
 
 @router.get("/log", response_model=list[IngestLogItem], summary="最近入库日志")

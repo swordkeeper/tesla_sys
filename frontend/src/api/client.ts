@@ -1,10 +1,14 @@
+import { shallowRef } from 'vue'
+
 /** 后端接口的最小封装，统一处理前缀与错误。 */
 const BASE = '/api/v1'
 
 export interface StockSummary {
   symbol: string
   name: string
+  as_of?: string
   price: number
+  previous: number
   change_pct: number
 }
 
@@ -19,14 +23,58 @@ export interface Sector {
   members: SectorMember[]
 }
 
-export interface SectorQuotes {
+export interface CacheInfo {
+  local_cache?: boolean
+  as_of?: Record<string, string>
+}
+
+// 本机缓存按中国标准时间核对样本日期，响应时间不能替代报价时刻。
+export function cacheStamp(value?: string, now = Date.now()) {
+  const stamp = value ? Date.parse(value) : NaN
+  const day = (t: number) => Math.floor((t + 8 * 3600000) / 86400000)
+  return stamp <= now && day(stamp) === day(now) ? stamp : 0
+}
+
+export function cacheTime(stamp: number) {
+  return stamp ? new Date(stamp + 8 * 3600000).toISOString().slice(11, 19) : '—'
+}
+
+export function cacheStatus(stamp: number) {
+  return '本机缓存 · ' + (stamp ? cacheTime(stamp) : '暂无当日样本')
+}
+
+export interface SectorQuotes extends CacheInfo {
   quotes: Record<string, number>
+  prices: Record<string, number>
+  opens: Record<string, number>
+  auction: boolean
   speed_3m: Record<string, number>
   intraday: Record<string, (number | null)[]>
   limits: Record<string, 1 | -1>
   updated_at: string | null
   live: boolean
   next_refresh_in?: number | null
+}
+
+export interface IndexQuote {
+  symbol: string
+  name: string
+  point: number | null
+  previous: number | null
+  change_pct: number | null
+  open: number | null
+  high: number | null
+  low: number | null
+  prices: (number | null)[]
+}
+
+export interface IndexSnapshot extends CacheInfo {
+  auction: boolean
+  trade_date: string | null
+  updated_at: string
+  live: boolean
+  next_refresh_in: number | null
+  indices: IndexQuote[]
 }
 
 export interface HealthInfo {
@@ -191,25 +239,45 @@ export interface BigOrderData {
   pricechange: { t: string; pct: number }[]
 }
 
+class MarketPaused extends Error {}
+
+// 授权和组件状态由行情总览、板块共用。切换页面时仍遵守上次约定的重查时间。
+export const marketPause = shallowRef<{ reason: string, retryAt: number }>()
+export function pauseMarket(error: unknown) {
+  const reason = error instanceof MarketPaused ? error.message : marketPause.value?.reason
+  if (!reason) return false
+  marketPause.value = { reason, retryAt: Date.now() + 30000 }
+  return true
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {
     headers: { 'Content-Type': 'application/json' },
     ...init,
   })
   if (!res.ok) {
+    if (res.status === 503 && res.headers.get('X-Market-Paused') === '1') {
+      const body = await res.json().catch(() => null)
+      throw new MarketPaused(typeof body?.detail === 'string' && body.detail.trim()
+        ? body.detail.trim() : '请检查独立行情授权和组件。')
+    }
     const detail = await res.text()
     throw new Error(`请求失败 ${res.status}: ${detail}`)
   }
   return (await res.json()) as T
 }
 
-async function sectorSnapshot(res: Response) {
+async function sectorData<T>(res: Response): Promise<T> {
   if (!res.ok) {
     const error = await res.json().catch(() => null)
-    throw new Error(error?.detail || '板块请求失败，请检查本地服务。')
+    throw new Error(typeof error?.detail === 'string' ? error.detail : '板块请求失败，请检查本地服务。')
   }
+  return res.json()
+}
+
+async function sectorSnapshot(res: Response) {
   return {
-    data: await res.json() as Sector[],
+    data: await sectorData<Sector[]>(res),
     updated: res.headers.get('X-Sector-Updated'),
     stale: res.headers.get('X-Sector-Stale') === '1',
     unsaved: res.headers.get('X-Sector-Unsaved') === '1',
@@ -220,15 +288,20 @@ async function sectorSnapshot(res: Response) {
 
 export const api = {
   health: () => request<HealthInfo>('/health'),
-  listStocks: () => request<StockSummary[]>('/stocks'),
-  sectorQuotes: (symbols: string[], signal: AbortSignal, includeSpeed = true, includeIntraday = false) =>
+  listStocks: (signal: AbortSignal, force = false) => request<StockSummary[]>('/indices/stocks' + (force ? '?force=true' : ''), {
+    signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]), cache: 'no-store',
+  }),
+  indexQuotes: (signal: AbortSignal, force = false) => request<IndexSnapshot>('/indices' + (force ? '?force=true' : ''), {
+    cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+  }),
+  sectorQuotes: (symbols: string[], signal: AbortSignal, includeSpeed = true, includeIntraday = false, force = false) =>
     request<SectorQuotes>('/sectors/quotes', {
       method: 'POST',
-      body: JSON.stringify({ symbols, include_speed: includeSpeed, include_intraday: includeIntraday }),
+      body: JSON.stringify({ symbols, include_speed: includeSpeed, include_intraday: includeIntraday, force }),
       signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
     }),
-  async sectors(force: boolean, signal: AbortSignal) {
-    const res = await fetch(BASE + '/sectors' + (force ? '?force=true' : ''), {
+  async sectors(mode: 'cached' | 'auto' | 'force', signal: AbortSignal) {
+    const res = await fetch(BASE + '/sectors' + (mode === 'cached' ? '' : '?' + mode + '=true'), {
       signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
       cache: 'no-store',
     })
@@ -242,6 +315,28 @@ export const api = {
       signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
     })
     return sectorSnapshot(res)
+  },
+  async removeSectorStock(blockCode: string, blockName: string, symbol: string, signal: AbortSignal) {
+    const res = await fetch(BASE + '/sectors/remove-stock', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Sector-Action': 'remove-stock' },
+      body: JSON.stringify({ block_code: blockCode, block_name: blockName, symbol }),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(60000)]),
+    })
+    return sectorSnapshot(res)
+  },
+  async sectorTags(signal: AbortSignal) {
+    return sectorData<Record<string, string>>(await fetch(BASE + '/sectors/tags', {
+      cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+    }))
+  },
+  async saveSectorTag(symbol: string, tag: string, signal: AbortSignal) {
+    return sectorData<Record<string, string>>(await fetch(BASE + '/sectors/tags', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ symbol, tag }),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+    }))
   },
 
   tdxCurrent: () => request<TdxCurrent>('/tdx/current'),
@@ -258,7 +353,7 @@ export const api = {
   createStatement: (body: { content: string }) =>
     request<NoteStatement>('/notes/statements', { method: 'POST', body: JSON.stringify(body) }),
 
-  dataStatus: () => request<DataStatus>('/data/status'),
+  dataStatus: (probe = false) => request<DataStatus>('/data/status' + (probe ? '?probe=true' : '')),
   dataLog: (limit = 50) => request<IngestLogItem[]>(`/data/log?limit=${limit}`),
   syncData: (body: {
     timeframes?: string[]

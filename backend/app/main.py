@@ -26,7 +26,7 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title=f"{settings.app_name} API",
         version=settings.app_version,
-        description="股票辅助系统后端接口（当前使用占位行情数据）",
+        description="行情总览与实时板块使用通达信实时报价，旧版股票接口按配置提供。",
     )
 
     app.add_middleware(
@@ -37,7 +37,7 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
         expose_headers=[
             "X-Sector-Updated", "X-Sector-Stale", "X-Sector-Unsaved",
-            "X-Sector-Pinned-Count", "X-Sector-Locked", "ETag",
+            "X-Sector-Pinned-Count", "X-Sector-Locked", "X-Market-Paused", "ETag",
         ],
     )
 

@@ -1,53 +1,35 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import type { StockSummary } from '../api/client'
+import { computed, ref } from 'vue'
+import { cacheStamp, cacheTime, type CacheInfo, type StockSummary } from '../api/client'
 import Icon from '../Icon.vue'
 import IndexTrend from './IndexTrend.vue'
-import { signed, tone } from './market'
+import { signed, tone, type IndexDisplay } from './market'
 
 const props = defineProps<{
   stocks: StockSummary[]
+  indices: IndexDisplay & CacheInfo
   minute: number | null
   loading: boolean
-  watchOnly: boolean
 }>()
-defineEmits<{ 'show-all': [] }>()
+defineEmits<{ 'select-index': [index: number] }>()
 
 const search = ref('')
-const adding = ref(false)
 const rankModes = ['全部', '涨幅', '跌幅']
 const rankMode = ref(0)
-const watchlist = ref(new Set<string>())
-const storageKey = 'tesla_sys.watchlist'
-try {
-  watchlist.value = new Set(JSON.parse(localStorage.getItem(storageKey) ?? '[]'))
-} catch { /* 禁用本地存储时仍可在本次会话中自选。 */ }
 
-function toggleStar(symbol: string) {
-  const list = watchlist.value
-  if (list.has(symbol)) list.delete(symbol)
-  else list.add(symbol)
-  try {
-    localStorage.setItem(storageKey, JSON.stringify([...list]))
-  } catch { /* 存储空间不足时只更新当前页面。 */ }
+const total = computed(() => props.stocks.length)
+const localCache = computed(() => props.indices.local_cache || props.stocks.some(s => s.as_of))
+function cacheTitle(s: StockSummary) {
+  return localCache.value ? '本机缓存 · ' + cacheTime(cacheStamp(s.as_of)) + ' · 非实时' : undefined
 }
-
-watch(() => props.watchOnly, () => { search.value = ''; adding.value = false })
-
-const favorites = computed(() => props.stocks.filter(s => watchlist.value.has(s.symbol)))
-const hasFavorites = computed(() => props.watchOnly && favorites.value.length > 0)
-const sample = computed(() => hasFavorites.value ? favorites.value : props.stocks)
-const total = computed(() => sample.value.length)
-const rising = computed(() => sample.value.filter(s => s.change_pct > 0).length)
-const falling = computed(() => sample.value.filter(s => s.change_pct < 0).length)
+const rising = computed(() => props.stocks.filter(s => s.change_pct > 0).length)
+const falling = computed(() => props.stocks.filter(s => s.change_pct < 0).length)
 const ratio = computed(() => total.value ? Math.round(rising.value * 100 / total.value) : 0)
-const average = computed(() => sample.value.reduce((sum, s) => sum + s.change_pct, 0) / (total.value || 1))
-const choosing = computed(() => props.watchOnly && (adding.value || !hasFavorites.value))
-const candidates = computed(() => choosing.value ? props.stocks : sample.value)
-const maxChange = computed(() => Math.max(.01, ...candidates.value.map(s => Math.abs(s.change_pct))))
+const average = computed(() => props.stocks.reduce((sum, s) => sum + s.change_pct, 0) / (total.value || 1))
+const maxChange = computed(() => Math.max(.01, ...props.stocks.map(s => Math.abs(s.change_pct))))
 const distribution = computed(() => {
   const counts = Array(7).fill(0)
-  for (const { change_pct: change } of sample.value) {
+  for (const { change_pct: change } of props.stocks) {
     const magnitude = Math.abs(change)
     counts[3 + Math.sign(change) * (magnitude >= 3 ? 3 : magnitude >= 1 ? 2 : 1)]++
   }
@@ -58,7 +40,7 @@ const distribution = computed(() => {
 })
 const ranking = computed(() => {
   const directions = rankMode.value ? [rankMode.value === 1 ? 1 : -1] : [1, -1]
-  return directions.flatMap(order => sample.value.filter(s => s.change_pct * order > 0)
+  return directions.flatMap(order => props.stocks.filter(s => s.change_pct * order > 0)
     .sort((a, b) => (b.change_pct - a.change_pct) * order).slice(0, 3)
     .map((stock, i) => ({ stock, place: i + 1 })))
 })
@@ -68,14 +50,13 @@ function market(symbol: string) {
   return suffix === 'SH' ? '沪' : suffix === 'SZ' ? '深' : suffix === 'BJ' ? '京' : suffix
 }
 
-// 接口仅返回最新价与涨跌幅，按百分比反推的涨跌额为近似值。
 function difference(s: StockSummary) {
-  return s.price * s.change_pct / (100 + s.change_pct)
+  return Math.round((s.price - s.previous) * 100) / 100
 }
 
 const columns = [
   { key: 'price', label: '最新价' },
-  { key: 'change', label: '估算涨跌额' },
+  { key: 'change', label: '涨跌额' },
   { key: 'change_pct', label: '涨跌幅' },
 ] as const
 type SortKey = typeof columns[number]['key']
@@ -90,7 +71,7 @@ function sortBy(key: SortKey) {
 }
 const rows = computed(() => {
   const query = search.value.trim().toUpperCase()
-  const matches = candidates.value.filter(s => s.name.includes(query) || s.symbol.includes(query))
+  const matches = props.stocks.filter(s => s.name.includes(query) || s.symbol.includes(query))
   const key = sortKey.value
   if (!key) return matches
   const value = (s: StockSummary) => key === 'change' ? difference(s) : s[key]
@@ -99,13 +80,15 @@ const rows = computed(() => {
 </script>
 
 <template>
-  <div class="board" :style="{ '--table-rows': Math.min(6, Math.max(1, candidates.length)) }">
-    <IndexTrend :minute="minute" />
+  <div class="board" :style="{ '--table-rows': Math.min(6, Math.max(1, total)) }">
+    <IndexTrend :indices="indices" :minute="minute" @select-index="$emit('select-index', $event)" />
 
     <section class="mood panel">
       <div class="panel-head">
-        <h2>市场情绪</h2>
-        <span class="sample">{{ hasFavorites ? '自选' : watchOnly ? '暂无自选 · 全部样本' : '样本' }} {{ total }} 只</span>
+        <h2>板块情绪</h2>
+        <span class="sample" title="自选股与自定义板块中有报价的沪深北 A 股，按代码去重">
+          {{ localCache ? '当日缓存样本' : '板块 A 股' }} {{ total }} 只
+        </span>
       </div>
       <div class="gauge">
         <svg viewBox="0 0 240 125" aria-hidden="true">
@@ -146,44 +129,36 @@ const rows = computed(() => {
 
     <section class="quotes panel">
       <div class="panel-head">
-        <h2>{{ choosing ? '添加自选' : watchOnly ? '自选行情' : '个股行情' }}</h2>
+        <h2>个股行情 <span class="sample">板块 A 股</span></h2>
         <span class="count">{{ rows.length }}</span>
-        <span v-if="choosing" class="hint">点击星标加入自选</span>
-        <button v-if="hasFavorites" class="choose" @click="adding = !adding; search = ''">
-          {{ choosing ? '完成' : '＋ 添加自选' }}
-        </button>
         <label class="search">
           <Icon name="search" :size="16" />
           <input v-model="search" type="search" placeholder="搜索名称或代码" aria-label="搜索名称或代码" />
         </label>
       </div>
+      <div class="table-scroll">
       <table>
         <thead>
           <tr>
             <th class="stock">股票名称</th>
             <th class="code">市场 / 代码</th>
+            <th v-if="localCache" class="cache-time">缓存时刻</th>
             <th v-for="col in columns" :key="col.key" :class="col.key"
               :aria-sort="sortKey !== col.key ? 'none' : ascending ? 'ascending' : 'descending'">
-              <button @click="sortBy(col.key)" :title="col.key === 'change' ? '按最新价和涨跌幅估算' : '点击切换排序'">
-                {{ col.label }}<i></i>
+              <button @click="sortBy(col.key)" title="点击切换排序">
+                {{ localCache && col.key === 'price' ? (indices.auction ? '参考价' : '缓存价') : col.label }}<i></i>
               </button>
             </th>
             <th class="strength" title="涨跌幅绝对值相对于样本最大值的比例">相对强度</th>
           </tr>
         </thead>
         <tbody>
-          <tr v-for="s in rows" :key="s.symbol">
-            <td>
-              <div class="identity">
-                <button class="star" :aria-pressed="watchlist.has(s.symbol)"
-                  :title="(watchlist.has(s.symbol) ? '移出自选 ' : '加入自选 ') + s.name"
-                  @click="adding = choosing; toggleStar(s.symbol)">
-                  <Icon name="star" :size="15" :filled="watchlist.has(s.symbol)" />
-                </button>
-                <b>{{ s.name }}</b>
-              </div>
+          <tr v-for="s in rows" :key="s.symbol" :title="cacheTitle(s)">
+            <td class="stock"><b>{{ s.name }}</b></td>
+            <td class="code"><span>{{ market(s.symbol) }}</span>{{ s.symbol.split('.')[0] }}
+              <small v-if="localCache">{{ cacheTime(cacheStamp(s.as_of)) }}</small>
             </td>
-            <td class="code"><span>{{ market(s.symbol) }}</span>{{ s.symbol.split('.')[0] }}</td>
+            <td v-if="localCache" class="cache-time">{{ cacheTime(cacheStamp(s.as_of)) }}</td>
             <td>{{ s.price.toFixed(2) }}</td>
             <td class="change" :class="tone(s.change_pct)">{{ signed(difference(s)) }}</td>
             <td><span class="percent" :class="tone(s.change_pct)">{{ signed(s.change_pct) }}%</span></td>
@@ -195,27 +170,26 @@ const rows = computed(() => {
           </tr>
         </tbody>
       </table>
+      </div>
       <div v-if="!rows.length" class="empty" aria-live="polite">
-        <template v-if="loading">正在加载行情…</template>
+        <template v-if="localCache && !total">本机缓存暂无当日个股样本</template>
+        <template v-else-if="loading">正在加载行情…</template>
         <template v-else-if="search.trim()">没有匹配的股票 <button @click="search = ''">清空搜索</button></template>
-        <template v-else-if="watchOnly">点击股票名称前的星标加入自选
-          <button @click="$emit('show-all')">查看全部股票</button>
-        </template>
         <template v-else>暂无行情数据</template>
       </div>
     </section>
 
     <section class="rank panel">
       <div class="panel-head">
-        <h2>{{ hasFavorites ? '自选涨跌排行' : watchOnly ? '样本涨跌排行' : '涨跌排行' }}</h2>
+        <h2>涨跌排行 <span class="sample">板块 A 股</span></h2>
         <div class="tabs">
           <button v-for="(label, i) in rankModes" :key="label" :aria-pressed="rankMode === i"
             @click="rankMode = i">{{ label }}</button>
         </div>
       </div>
-      <div class="rank-head"><span>排名</span><span>名称</span><span>代码</span><span>最新价</span><span>涨跌幅</span></div>
+      <div class="rank-head"><span>排名</span><span>名称</span><span>代码</span><span>{{ localCache ? (indices.auction ? '参考价' : '缓存价') : '最新价' }}</span><span>涨跌幅</span></div>
       <ol v-if="ranking.length">
-        <li v-for="{ stock: s, place } in ranking" :key="s.symbol">
+        <li v-for="{ stock: s, place } in ranking" :key="s.symbol" :title="cacheTitle(s)">
           <span class="place" :class="tone(s.change_pct)">{{ place }}</span>
           <b>{{ s.name }}</b><small>{{ s.symbol.split('.')[0] }}</small>
           <span>{{ s.price.toFixed(2) }}</span>
@@ -237,7 +211,7 @@ const rows = computed(() => {
   gap: var(--gap);
 }
 .mood { display: flex; flex-direction: column; container-type: size; }
-.sample, .hint { font-size: 12px; color: var(--muted); }
+.sample { font-size: 12px; font-weight: 400; color: var(--muted); }
 .gauge {
   margin: auto;
   position: relative;
@@ -310,8 +284,6 @@ const rows = computed(() => {
 }
 .quotes .panel-head { gap: 7px; white-space: nowrap; }
 .count { font-size: 12px; padding: 0 6px; background: var(--subtle); color: var(--body); border-radius: 4px; }
-.choose { color: var(--accent); font-size: 12px; height: 24px; padding: 0 6px; }
-.choose:hover { background: var(--soft); }
 .search {
   margin-left: auto;
   display: flex;
@@ -328,6 +300,8 @@ const rows = computed(() => {
 .search:focus-within { border-color: var(--accent); }
 .search input { min-width: 0; flex: 1; border: 0; background: transparent; outline: none; color: var(--text); font-size: 12px; }
 .search input::placeholder { color: var(--muted); }
+.table-scroll { max-height: calc(27px + 6 * var(--row)); overflow: auto; }
+thead { position: sticky; top: 0; z-index: 1; }
 table { width: 100%; border-collapse: collapse; text-align: right; white-space: nowrap; }
 th, td { padding: 0; }
 th, .rank-head { background: var(--subtle); color: var(--muted); height: 27px; font-size: 12px; font-weight: 400; }
@@ -339,17 +313,16 @@ th i::before { border-bottom: 4px solid var(--flat); }
 th i::after { border-top: 4px solid var(--flat); }
 th[aria-sort="descending"] i::after { border-top-color: var(--accent); }
 th[aria-sort="ascending"] i::before { border-bottom-color: var(--accent); }
-.stock { width: 22%; padding-left: calc(var(--pad) + 24px); text-align: left; }
+.stock { width: 22%; padding-left: var(--pad); text-align: left; }
 .code { width: 15%; text-align: left; color: var(--muted); }
 .code span { display: inline-block; margin-right: 5px; font-size: 10px; color: var(--body); border: 1px solid var(--grid); border-radius: 3px; padding: 0 2px; }
 .strength { width: 18%; padding-right: var(--pad); }
+.cache-time { color: var(--muted); padding-inline: 5px; font-size: 12px; }
+.code small { display: none; }
 td, li { height: var(--row); font-size: 13px; font-weight: 550; }
 tr + tr td, li + li { border-top: 1px solid var(--line); }
 tbody tr:hover, li:hover { background: var(--subtle); }
-.identity { display: flex; align-items: center; text-align: left; margin-left: calc(var(--pad) - 5px); gap: 4px; }
-.star { color: #a6b2c6; width: 25px; height: 28px; }
-.star[aria-pressed="true"], .star:hover { color: #efad25; }
-.identity b, li b { font-size: 13px; font-weight: 600; }
+.stock b, li b { font-size: 13px; font-weight: 600; }
 li small { color: var(--muted); font-weight: 400; font-size: 12px; }
 .percent {
   display: inline-block;
@@ -387,7 +360,6 @@ li > :nth-last-child(-n+2), .rank-head > :nth-last-child(-n+2) { text-align: rig
   .board { grid-template-columns: minmax(0, 1fr) 300px; }
   .strength { width: 16%; }
   .stock { width: 23%; }
-  .hint { display: none; }
 }
 @media (max-width: 900px) {
   .board { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 252px auto auto auto; min-height: 0; }
@@ -398,11 +370,11 @@ li > :nth-last-child(-n+2), .rank-head > :nth-last-child(-n+2) { text-align: rig
 }
 @media (max-width: 600px) {
   .board { grid-template-rows: auto 220px auto auto auto; }
-  .identity { margin-left: 3px; gap: 1px; }
-  .strength { display: none; }
-  th.change_pct, td:nth-child(5) { padding-right: 8px; }
+  .strength, .cache-time { display: none; }
+  .code small { display: block; font-size: 10px; }
+  th.change_pct, td:has(.percent) { padding-right: 8px; }
   .percent { min-width: 59px; }
-  .stock { width: 24%; padding-left: 29px; }
+  .stock { width: 24%; }
   .code { width: 20%; }
   .search { padding: 0 5px; gap: 3px; }
 }
@@ -411,7 +383,7 @@ li > :nth-last-child(-n+2), .rank-head > :nth-last-child(-n+2) { text-align: rig
   .stock { width: 30%; }
   .code { width: 23%; }
   .code span { margin-right: 2px; }
-  .identity b, li b, td { font-size: 12px; }
+  .stock b, li b, td { font-size: 12px; }
   .search { width: 39%; }
 }
 </style>

@@ -4,7 +4,7 @@ import os
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # 项目根目录（config.py 位于 backend/app/core/ 下）
@@ -42,8 +42,19 @@ class Settings(BaseSettings):
         text = os.path.expandvars(str(value).strip().strip('"'))
         return Path(text).expanduser().resolve()
 
-    # 通达信 TQ 插件目录（tqcenter.py 所在目录），TQ 为默认行情数据源
-    tq_user_dir: str = r"E:\tdx\PYPlugins\user"
+    # 通达信安装目录（TdxW.exe 所在目录）：所有需要通达信的地方统一从这里取。
+    # 本机在 backend/.env 用 TESLA_TDX_HOME 指定；换目录只改这一项。
+    tdx_home: str = r"D:\tdx"
+
+    # TQ 插件目录（tqcenter.py 所在目录）。留空时自动取 <tdx_home>/PYPlugins/user
+    tq_user_dir: str = ""
+
+    @model_validator(mode="after")
+    def _derive_tq_dir(self) -> "Settings":
+        self.tdx_home = os.path.expandvars(self.tdx_home.strip().strip('"'))
+        if not self.tq_user_dir:
+            self.tq_user_dir = str(Path(self.tdx_home) / "PYPlugins" / "user")
+        return self
 
     # 默认同步的小范围股票池（库内还没有数据时使用）
     focus_symbols: list[str] = [

@@ -4,6 +4,7 @@ import { ElMessage } from 'element-plus'
 import { api, type DataStatus, type DatasetStatus, type JobState } from '../api/client'
 
 const status = ref<DataStatus | null>(null)
+const probed = ref(false)
 const loading = ref(false)
 const syncing = ref(false)
 const syncingTarget = ref('')
@@ -12,7 +13,7 @@ const error = ref('')
 const job = ref<JobState | null>(null)
 const starting = ref(false)
 let pollTimer: number | undefined
-let statusTimer: number | undefined
+let active = true
 
 const symbolInput = ref('')
 const intradayDays = ref(3)
@@ -36,28 +37,29 @@ const canVerify = computed(
   () => !starting.value && !syncing.value && job.value?.name === 'download' && job.value?.status === 'finished'
 )
 
-async function load(quiet = false) {
-  if (!quiet) loading.value = true
+async function load(probe = false) {
+  if (!active || loading.value || (probe && document.hidden)) return
+  loading.value = true
   error.value = ''
   try {
-    status.value = await api.dataStatus()
+    status.value = await api.dataStatus(probe)
+    probed.value = probe
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
   } finally {
-    if (!quiet) loading.value = false
+    loading.value = false
   }
 }
 
 onMounted(() => {
+  // 默认仅读取本地库，手动刷新状态时才检查通达信。
   load()
   refreshJob()
-  // 页面展示的永远是数据库里的真实内容，每分钟静默同步一次
-  statusTimer = window.setInterval(() => load(true), 60000)
 })
 
 onUnmounted(() => {
+  active = false
   if (pollTimer !== undefined) window.clearInterval(pollTimer)
-  if (statusTimer !== undefined) window.clearInterval(statusTimer)
 })
 
 async function refreshJob() {
@@ -70,7 +72,7 @@ async function refreshJob() {
 }
 
 function startPolling() {
-  if (pollTimer !== undefined) return
+  if (!active || pollTimer !== undefined) return
   pollTimer = window.setInterval(async () => {
     try {
       job.value = await api.jobState()
@@ -147,7 +149,7 @@ function fmtBytes(bytes: number | undefined | null) {
 
 async function runSync(datasets?: string[]) {
   if (syncing.value) return
-  if (status.value && !status.value.provider.available) {
+  if (probed.value && !provider.value?.available) {
     ElMessage.error('通达信 TQ 不可用，请先启动通达信客户端')
     return
   }
@@ -185,6 +187,7 @@ async function runSync(datasets?: string[]) {
 function pendingText(item: DatasetStatus) {
   if (item.pending) return '有更新'
   if (!item.symbols) return '未入库'
+  if (!item.source_latest) return '未检测'
   return '已是最新'
 }
 </script>
@@ -202,7 +205,7 @@ function pendingText(item: DatasetStatus) {
 
       <div class="totals">
         <span class="total"><b>{{ symbolsTotal }}</b>只股票已入库</span>
-        <span class="total"><b>{{ pendingCount }}</b>个数据集待更新</span>
+        <span v-if="probed && provider?.available" class="total"><b>{{ pendingCount }}</b>个数据集待更新</span>
       </div>
     </div>
 
@@ -235,8 +238,8 @@ function pendingText(item: DatasetStatus) {
       <div class="stat">
         <span class="stat-label">数据源</span>
         <b class="stat-value small">
-          <i class="dot" :class="provider?.available ? 'ok' : 'bad'"></i>
-          {{ provider?.available ? provider.label : '不可用' }}
+          <i class="dot" :class="!probed ? '' : provider?.available ? 'ok' : 'bad'"></i>
+          {{ !probed ? '未检测' : provider?.available ? provider.label : '不可用' }}
         </b>
         <span class="stat-note mono ellipsis" :title="status?.data_dir">{{ status?.data_dir || '—' }}</span>
       </div>
@@ -270,8 +273,8 @@ function pendingText(item: DatasetStatus) {
           </button>
           <button
             class="btn alt"
-            :disabled="syncing || starting || job?.running || !provider?.available"
-            :title="provider?.available ? '下载历史与最新行情（后台运行）' : '通达信 TQ 不可用'"
+            :disabled="syncing || starting || job?.running || (probed && !provider?.available)"
+            :title="probed && !provider?.available ? '通达信 TQ 不可用' : '下载历史与最新行情（后台运行）'"
             @click="startJob('download')"
           >
             {{ job?.running && job?.name === 'download' ? '下载中…' : '下载行情' }}
@@ -284,7 +287,7 @@ function pendingText(item: DatasetStatus) {
           >
             {{ job?.running && job?.name === 'verify' ? '校验中…' : '校验行情' }}
           </button>
-          <button class="btn ghost" :disabled="syncing || loading" @click="load()">
+          <button class="btn ghost" :disabled="syncing || loading" title="检查通达信 TQ 及各周期最新行情" @click="load(true)">
             {{ loading ? '刷新中…' : '刷新状态' }}
           </button>
         </div>
@@ -338,7 +341,7 @@ function pendingText(item: DatasetStatus) {
               <td class="mono">{{ fmtRange(item.start_ts, item.end_ts) }}</td>
               <td class="num mono">{{ fmtRows(item.rows) }}</td>
               <td>
-                <span class="badge" :class="item.pending ? 'warn' : item.symbols ? 'ok' : 'idle'">
+                <span class="badge" :class="item.pending ? 'warn' : item.symbols && item.source_latest ? 'ok' : 'idle'">
                   {{ pendingText(item) }}
                 </span>
               </td>

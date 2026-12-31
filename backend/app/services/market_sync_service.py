@@ -55,9 +55,18 @@ class MarketSyncService:
 
     # ---- 概览 ----
 
-    def status(self) -> dict:
+    def status(self, *, check_source: bool = False) -> dict:
         """库内覆盖情况 + 数据源最新时间 + 最近入库日志。"""
-        probe = self.provider.probe()
+        # 打开页面或查看任务状态只读本地库。显式检查源时才调用看盘客户端。
+        if check_source:
+            probe = self.provider.probe()
+        else:
+            probe = {
+                "name": self.provider.name, "label": self.provider.label,
+                "user_dir": str(self.provider.user_dir), "symbol_count": 0,
+                "available": (self.provider.user_dir / "tqcenter.py").is_file(),
+                "message": "仅检查本机插件文件，未连接看盘客户端。",
+            }
         coverage = self._coverage()
         symbol_pool: set[str] = set()
         starts: list[datetime] = []
@@ -68,7 +77,7 @@ class MarketSyncService:
             items = coverage.get(name, [])
             stored_end = _max_dt(item["end_ts"] for item in items)
             latest = None
-            if probe["available"]:
+            if check_source and probe["available"]:
                 symbols = [item["symbol"] for item in items[:3]] or list(
                     get_settings().focus_symbols[:1]
                 )

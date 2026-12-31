@@ -27,60 +27,37 @@ _lock = threading.Lock()
 _cache: dict[str, object] = {"at": 0.0, "value": None}
 
 _symbol_lock = threading.Lock()
+# 名称 -> 代码缓存（只缓存解析成功的，失败的按冷却时间重试，避免每秒都问 TQ）
 _name_to_code: dict[str, str] = {}
-_symbol_map_started = False
-_symbol_map_retry_at = 0.0
+_unresolved_until: dict[str, float] = {}
+_FAIL_COOLDOWN = 30.0
 
 
 def _normalise_name(name: str) -> str:
     return re.sub(r"\s+", "", name)
 
 
-def _load_symbol_map() -> None:
-    """首次使用时在后台建立名称到代码的对照，避免阻塞页面轮询。"""
-    global _name_to_code, _symbol_map_started, _symbol_map_retry_at
-    try:
-        from app.providers.tdx_tq import TdxTqProvider
-
-        provider = TdxTqProvider()
-        symbols = provider.list_symbols()
-        names = provider.symbol_names(symbols)
-        mapped = {
-            _normalise_name(name): symbol.split(".")[0]
-            for symbol, name in names.items()
-            if name
-        }
-    except Exception:  # noqa: BLE001 - TQ 不可用时稍后重试
-        mapped = {}
-    with _symbol_lock:
-        if mapped:
-            _name_to_code = mapped
-        _symbol_map_started = False
-        _symbol_map_retry_at = 0.0 if mapped else time.monotonic() + 60
-
-
-def _ensure_symbol_map() -> None:
-    global _symbol_map_started
-    with _symbol_lock:
-        if _name_to_code or _symbol_map_started or time.monotonic() < _symbol_map_retry_at:
-            return
-        _symbol_map_started = True
-    threading.Thread(target=_load_symbol_map, daemon=True).start()
-
-
 def _resolve_by_name(name: str) -> str:
-    """对照表里没有时，直接让 TQ 按名称匹配一次，避免新股/改名查不到代码。"""
+    """用 TQ 的按名匹配查代码（单次调用，快且不阻塞）。"""
+    key = _normalise_name(name)
+    now = time.monotonic()
+    with _symbol_lock:
+        if now < _unresolved_until.get(key, 0.0):
+            return ""
     try:
         from app.providers.tdx_tq import TdxTqProvider
 
         symbol = TdxTqProvider().match_symbol(name)
     except Exception:  # noqa: BLE001 - TQ 不可用时按未匹配处理
-        return ""
+        symbol = None
     if not symbol:
+        with _symbol_lock:
+            _unresolved_until[key] = now + _FAIL_COOLDOWN
         return ""
     code = symbol.split(".")[0]
     with _symbol_lock:
-        _name_to_code[_normalise_name(name)] = code
+        _name_to_code[key] = code
+        _unresolved_until.pop(key, None)
     return code
 
 
@@ -139,8 +116,6 @@ class TdxBridgeService:
         except Exception:  # noqa: BLE001 - 读窗口失败时降级为不可用
             value = {"available": False, "name": ""}
         name = str(value.get("name") or "")
-        if name:
-            _ensure_symbol_map()
         with _symbol_lock:
             code = _name_to_code.get(_normalise_name(name), "")
         if name and not code:
